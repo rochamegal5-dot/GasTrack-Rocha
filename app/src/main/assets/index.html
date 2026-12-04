@@ -905,8 +905,8 @@ function iniciarSeguimientoGPS(){
     gpsWatchId=navigator.geolocation.watchPosition(async(pos)=>{
         const lat=pos.coords.latitude, lng=pos.coords.longitude, speed=pos.coords.speed||0;
         if(!lastGpsPosition) lastGpsPosition={}; lastGpsPosition.lat=lat; lastGpsPosition.lng=lng;
-        const now=Date.now();
-        if(!lastGpsPosition.lastSent||(now-lastGpsPosition.lastSent)>15000){ try{ await pgPost('gps_locations',{ id: uid('gps'), repartidor_id:repartidorActual.id, lat:lat, lng:lng, latitud:lat, longitud:lng, velocidad:speed, fecha: new Date().toISOString() }); lastGpsPosition.lastSent=now; }catch(e){} }
+        // El envío al servidor lo realiza exclusivamente el servicio GPS nativo de Android.
+        // Este watchPosition se mantiene para el mapa y la detección de paradas.
         if(speed>1){ for(const pt of puntosRutaCache){ if(!puntosAlertadosHoy.has(pt.id)){ const dist=calcularDistancia(lat,lng,num(pt.latitud),num(pt.longitud)); if(dist<=10){ mostrarToast('📍 ¡No te olvides de parar y vender en '+pt.nombre+'!', 'info'); hablar("Atención, punto de venta cercano"); puntosAlertadosHoy.add(pt.id); } } } }
         if(speed>0.5){ lastMovementTime=Date.now(); }
     },(err)=>console.error("GPS Err:",err.message),{enableHighAccuracy:true,maximumAge:10000,timeout:15000});

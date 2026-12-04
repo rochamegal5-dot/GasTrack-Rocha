@@ -2,15 +2,16 @@ package com.gastrack.rocha
 
 import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
-import java.util.*
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
 
 @Serializable
 data class UbicacionInsert(
-    // ID en Postgres es TEXT: "7" Antonio, "8" Jose
     val repartidor_id: String,
     val lat: Double,
     val lng: Double,
-    // Duplicados para que la web los lea como lat/lng o latitude/longitude
     val latitude: Double = lat,
     val longitude: Double = lng,
     val velocidad: Double,
@@ -19,23 +20,16 @@ data class UbicacionInsert(
     val battery: Int = bateria,
     val precision_gps: Float = 0f,
     val en_movimiento: Boolean = velocidad > 3,
-    val fecha_local: String = hoyUY(),
+    val fecha_local: String,
     val hoy: String = fecha_local,
-    // CORREGIDO: timestamp con hora, no solo fecha
-    val timestamp: String = ahoraUY()
+    val timestamp: String,
+    val event_id: String
 ) {
     companion object {
-        fun hoyUY(): String {
-            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale("es", "UY"))
-            sdf.timeZone = TimeZone.getTimeZone("America/Montevideo")
-            return sdf.format(Date())
-        }
-
-        // NUEVO: fecha + hora para el timestamp
-        fun ahoraUY(): String {
-            val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale("es", "UY"))
-            sdf.timeZone = TimeZone.getTimeZone("America/Montevideo")
-            return sdf.format(Date())
+        private fun formatear(fecha: Date, zona: String, patron: String): String {
+            val sdf = SimpleDateFormat(patron, Locale.US)
+            sdf.timeZone = TimeZone.getTimeZone(zona)
+            return sdf.format(fecha)
         }
 
         fun crear(
@@ -44,9 +38,12 @@ data class UbicacionInsert(
             lng: Double,
             velocidadKmh: Double,
             bateria: Int,
-            precision: Float
+            precision: Float,
+            capturedAtMillis: Long
         ): UbicacionInsert {
-            val fecha = hoyUY()
+            val capturada = Date(capturedAtMillis)
+            val fechaLocal = formatear(capturada, "America/Montevideo", "yyyy-MM-dd")
+            val timestampUtc = formatear(capturada, "UTC", "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
             return UbicacionInsert(
                 repartidor_id = repartidorId,
                 lat = lat,
@@ -59,9 +56,10 @@ data class UbicacionInsert(
                 battery = bateria,
                 precision_gps = precision,
                 en_movimiento = velocidadKmh > 3,
-                fecha_local = fecha,
-                hoy = fecha,
-                timestamp = ahoraUY()
+                fecha_local = fechaLocal,
+                hoy = fechaLocal,
+                timestamp = timestampUtc,
+                event_id = UUID.randomUUID().toString()
             )
         }
     }

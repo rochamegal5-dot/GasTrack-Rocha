@@ -27,7 +27,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.Job
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -63,6 +68,9 @@ class LocationTrackingService : Service() {
         .build()
 
     private val json = Json { ignoreUnknownKeys = true }
+    private lateinit var gpsQueue: GpsQueueDatabase
+    private val queueMutex = Mutex()
+    private var queueWorker: Job? = null
 
     // repartidor_id como String - IGUAL que en Postgres: "7" Antonio, "8" Jose
     private var repartidorId: String = "7"
@@ -71,6 +79,7 @@ class LocationTrackingService : Service() {
     override fun onCreate() {
         super.onCreate()
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
+        gpsQueue = GpsQueueDatabase(this)
         crearCanalNotificacion()
 
         locationCallback = object : LocationCallback() {
@@ -104,6 +113,7 @@ if (!id.isNullOrEmpty()) {
                     .apply()
 
                 startTracking()
+                iniciarEnvioPendiente()
             }
             ACTION_STOP -> {
                 stopTracking()
@@ -165,20 +175,14 @@ if (!id.isNullOrEmpty()) {
         val bateria = obtenerBateria()
         val fechaLocal = fechaHoyUY()
 
-        val ubicacion = UbicacionInsert(
-            repartidor_id = repartidorId, // String "7" o "8"
+        val ubicacion = UbicacionInsert.crear(
+            repartidorId = repartidorId,
             lat = location.latitude,
             lng = location.longitude,
-            latitude = location.latitude,
-            longitude = location.longitude,
-            velocidad = velocidadKmh,
-            speed = velocidadKmh,
+            velocidadKmh = velocidadKmh,
             bateria = bateria,
-            battery = bateria,
-            precision_gps = location.accuracy,
-            fecha_local = fechaLocal,
-            hoy = fechaLocal,
-            timestamp = fechaLocal
+            precision = location.accuracy,
+            capturedAtMillis = location.time
         )
 
         // Actualizar notificación con velocidad
@@ -197,28 +201,46 @@ if (!id.isNullOrEmpty()) {
             Log.e(TAG, "WakeLock error", e)
         }
 
-        enviarAlServidor(ubicacion)
+        val payload = json.encodeToString(ubicacion)
+        serviceScope.launch {
+            val guardado = gpsQueue.enqueue(ubicacion.event_id, payload)
+            if (!guardado) {
+                Log.e(TAG, "No se pudo guardar GPS en cola; pendientes=${gpsQueue.pendingCount()}")
+                return@launch
+            }
+            iniciarEnvioPendiente()
+        }
     }
 
-    private fun enviarAlServidor(ubicacion: UbicacionInsert) {
-        serviceScope.launch {
-            try {
-                val bodyJson = json.encodeToString(ubicacion)
-                val body = bodyJson.toRequestBody("application/json".toMediaType())
-                val request = Request.Builder()
-                    .url(API_URL)
-                    .post(body)
-                    .build()
-
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        Log.e(TAG, "Error POST gps: ${response.code} ${response.body?.string()}")
-                    } else {
-                        Log.d(TAG, "GPS enviado: ${ubicacion.lat}, ${ubicacion.lng} vel=${ubicacion.velocidad}")
+    private fun iniciarEnvioPendiente() {
+        if (queueWorker?.isActive == true) return
+        queueWorker = serviceScope.launch {
+            queueMutex.withLock {
+                while (isActive) {
+                    val pendiente = gpsQueue.oldest() ?: break
+                    try {
+                        val body = pendiente.payload.toRequestBody("application/json".toMediaType())
+                        val request = Request.Builder().url(API_URL).post(body).build()
+                        val enviado = client.newCall(request).execute().use { response ->
+                            val responseText = response.body?.string().orEmpty()
+                            response.isSuccessful && try {
+                                org.json.JSONObject(responseText).optBoolean("ok", false)
+                            } catch (_: Exception) {
+                                false
+                            }
+                        }
+                        if (enviado) {
+                            gpsQueue.remove(pendiente.eventId)
+                            Log.d(TAG, "GPS confirmado event_id=${pendiente.eventId}; pendientes=${gpsQueue.pendingCount()}")
+                        } else {
+                            Log.w(TAG, "GPS no confirmado; se reintentará en 30 segundos")
+                            delay(30_000L)
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error enviando GPS; queda en cola", e)
+                        delay(30_000L)
                     }
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error enviando GPS", e)
             }
         }
     }
@@ -332,6 +354,8 @@ if (!id.isNullOrEmpty()) {
             if (wakeLock?.isHeld == true) wakeLock?.release()
         } catch (e: Exception) {
         }
+        queueWorker?.cancel()
+        gpsQueue.close()
         serviceScope.cancel()
     }
 
