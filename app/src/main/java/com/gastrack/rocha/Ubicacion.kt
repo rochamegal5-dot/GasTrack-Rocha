@@ -6,6 +6,8 @@ import java.util.*
 
 @Serializable
 data class UbicacionInsert(
+    // Identificador estable del evento para reintentos idempotentes.
+    val event_id: String = UUID.randomUUID().toString(),
     // ID en Postgres es TEXT: "7" Antonio, "8" Jose
     val repartidor_id: String,
     val lat: Double,
@@ -30,6 +32,9 @@ data class UbicacionInsert(
             sdf.timeZone = TimeZone.getTimeZone("America/Montevideo")
             return sdf.format(Date())
         }
+
+        // Marca temporal ISO-8601 con zona UTC; el servidor la interpreta sin ambigüedad.
+        fun ahoraISO(): String = java.time.Instant.now().toString()
 
         // NUEVO: fecha + hora para el timestamp
         fun ahoraUY(): String {
