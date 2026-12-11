@@ -28,6 +28,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -63,6 +67,8 @@ class LocationTrackingService : Service() {
         .build()
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val gpsQueue by lazy { GpsQueueDb(this) }
+    private val sendMutex = Mutex()
 
     // repartidor_id como String - IGUAL que en Postgres: "7" Antonio, "8" Jose
     private var repartidorId: String = "7"
@@ -127,6 +133,14 @@ if (!id.isNullOrEmpty()) {
 
         startForeground(NOTIFICATION_ID, crearNotificacion("GasTrack en vivo - Repartidor $repartidorId"))
 
+        // Reintenta la cola persistente incluso cuando no llega una nueva posición.
+        serviceScope.launch {
+            while (isTracking) {
+                enviarPendientes()
+                delay(20_000L)
+            }
+        }
+
         val request = LocationRequest.Builder(
             Priority.PRIORITY_HIGH_ACCURACY,
             5000L // cada 5 segundos
@@ -178,7 +192,7 @@ if (!id.isNullOrEmpty()) {
             precision_gps = location.accuracy,
             fecha_local = fechaLocal,
             hoy = fechaLocal,
-            timestamp = fechaLocal
+            timestamp = UbicacionInsert.ahoraISO()
         )
 
         // Actualizar notificación con velocidad
@@ -201,24 +215,40 @@ if (!id.isNullOrEmpty()) {
     }
 
     private fun enviarAlServidor(ubicacion: UbicacionInsert) {
-        serviceScope.launch {
+        serviceScope.launch(Dispatchers.IO) {
             try {
-                val bodyJson = json.encodeToString(ubicacion)
-                val body = bodyJson.toRequestBody("application/json".toMediaType())
-                val request = Request.Builder()
-                    .url(API_URL)
-                    .post(body)
-                    .build()
+                // Primero se persiste localmente; nunca dependemos de que haya internet.
+                val payload = json.encodeToString(ubicacion)
+                gpsQueue.enqueue(ubicacion.event_id, payload)
+                enviarPendientes()
+            } catch (e: Exception) {
+                Log.e(TAG, "No se pudo encolar GPS", e)
+            }
+        }
+    }
 
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        Log.e(TAG, "Error POST gps: ${response.code} ${response.body?.string()}")
-                    } else {
-                        Log.d(TAG, "GPS enviado: ${ubicacion.lat}, ${ubicacion.lng} vel=${ubicacion.velocidad}")
-                    }
+    private suspend fun enviarPendientes() = sendMutex.withLock {
+        while (true) {
+            val pending = gpsQueue.oldest() ?: break
+            try {
+                val body = pending.second.toRequestBody("application/json".toMediaType())
+                val request = Request.Builder().url(API_URL).post(body).build()
+                val acknowledged = client.newCall(request).execute().use { response ->
+                    val responseText = response.body?.string().orEmpty()
+                    response.isSuccessful && runCatching {
+                        JSONObject(responseText).optBoolean("ok", false)
+                    }.getOrDefault(false)
+                }
+                if (acknowledged) {
+                    gpsQueue.remove(pending.first)
+                    Log.d(TAG, "GPS confirmado y retirado de cola: ${pending.first}")
+                } else {
+                    Log.w(TAG, "GPS pendiente; servidor aún no confirmó. Cola=${gpsQueue.pendingCount()}")
+                    break
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error enviando GPS", e)
+                Log.w(TAG, "GPS queda en cola para reintento: ${e.message}")
+                break
             }
         }
     }
