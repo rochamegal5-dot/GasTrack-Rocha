@@ -308,6 +308,15 @@
      
         async function pgGet(table, extra=''){ const d = await pg(table,'GET',null,extra); return Array.isArray(d)?d:[]; }
         async function pgPost(table, body){ return await pg(table,'POST',body); }
+        async function verificarBackendInventario(){
+          if(backendInventoryReady) return true;
+          const versiones=await pgGet('version');
+          if(!versiones.some(x=>x.version==='gastrack-inventory-20261214-v2')){
+            throw new Error('El backend de inventario todavía no está actualizado. El GPS sigue activo; las operaciones de stock y ventas quedan protegidas hasta que se publique la versión nueva.');
+          }
+          backendInventoryReady=true;
+          return true;
+        }
         function uid(p){ return crypto.randomUUID(); }
         function hoyUY(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
         function esHoy(fecha){ if(!fecha) return false; const s=String(fecha); return s.slice(0,10)===hoyUY(); }
@@ -318,6 +327,7 @@
         let productosCamioneta = [];
         let clientesCache = [];
         let fleteConfigurado = 0;
+        let backendInventoryReady = false;
         const RECARGO_TARJETA_CREDITO = 100;
         let gpsWatchId = null;
         let lastGpsPosition = null;
@@ -419,6 +429,7 @@ function verificarSesionPrevia(){
        
    // Stock único: deposito de MegalWeb - no más stock_deposito
 async function registrarTransferenciaCamioneta(tipo_mov, producto_id, llenas, vacias=0, defectuosas=0){
+  await verificarBackendInventario();
   const resultado=await pgPost('deposito',{
     accion:'transferir_camioneta',
     tipo_mov,
@@ -716,6 +727,7 @@ async function registrarVenta(){
         const ventaId=uid('vta');
         const fleteVenta=(tc==='particular'||tc==='particular_mides')&&m!=='cambio_falla'?fleteConfigurado:0;
         const clienteNombre=document.getElementById('inputClienteNombre').value||'Cliente';
+        await verificarBackendInventario();
         const resultado=await pgPost('ventas',{ id: ventaId, origen:'app', tipo_cliente: tc, tipo_venta:m, repartidor_id:repartidorActual.id, cliente_id:cid, cliente_nombre:clienteNombre, producto_id:pid, cantidad_llenas:c, cantidad_vacias:vr, cantidad_defectuosas:df, flete:fleteVenta, total:t, metodo_pago:mp, estado:ev, fecha: new Date().toISOString() });
         if(!resultado||resultado.ok!==true) throw new Error(resultado?.error||'No se pudo registrar la venta ni descontar el stock de la camioneta.');
         hablar(ev==='Pendiente'?"Fiada registrada":"Venta registrada");
@@ -739,6 +751,7 @@ async function cobrarPendiente(id){
         const ms=document.getElementById('pagoPend_'+id).value;
         const all=await pgGet('ventas'); const v=all.find(x=>String(x.id)===String(id)); if(!v) return;
         let total=num(v.total); if(ms==='tarjeta_credito') total+=RECARGO_TARJETA_CREDITO*(parseInt(v.cantidad_llenas)||0);
+        await verificarBackendInventario();
         const cobro=await pgPost('ventas',{ accion:'cobrar_pendiente', id:String(id), metodo_pago:ms, total:total });
         if(!cobro||cobro.ok!==true) throw new Error(cobro?.error||'No se pudo registrar el cobro.');
         hablar("Cobro registrado"); mostrarPendientes();
