@@ -418,29 +418,7 @@ function verificarSesionPrevia(){
 }
        
    // Stock único: deposito de MegalWeb - no más stock_deposito
-async function ajustarStockDeposito(producto_id, dLlenas, dVacias, dDef){
-  const def = dDef || 0;
-  try{
-    const dep = await pgGet('deposito');
-    const d = dep.find(s => String(s.producto_id)===String(producto_id) || String(s.id)===String(producto_id));
-    if(d){
-      await pgPost('deposito', {
-        accion: 'balance_inicial',
-        producto_id: String(producto_id),
-        llenas: Math.max(0,(parseInt(d.llenas)||0)+dLlenas),
-        vacias: Math.max(0,(parseInt(d.vacias)||0)+dVacias),
-        para_cambio: Math.max(0,(parseInt(d.para_cambio ?? d.defectuosas)||0)+def),
-        defectuosas: Math.max(0,(parseInt(d.defectuosas ?? d.para_cambio)||0)+def),
-        kilos_en_uso: num(d.kilos_en_uso),
-        kilos_restantes: num(d.kilos_restantes)
-      });
-    }
-  }catch(e){ console.log('deposito no actualizó', e.message); }
-}
-
-
-
- async function registrarTransferenciaCamioneta(tipo_mov, producto_id, llenas, vacias=0, defectuosas=0){
+async function registrarTransferenciaCamioneta(tipo_mov, producto_id, llenas, vacias=0, defectuosas=0){
   const resultado=await pgPost('deposito',{
     accion:'transferir_camioneta',
     tipo_mov,
@@ -456,24 +434,6 @@ async function ajustarStockDeposito(producto_id, dLlenas, dVacias, dDef){
   return resultado;
 }
 
-async function ajustarStockCamioneta(producto_id, dLlenas, dVacias, dDef){
-  const all=await pgGet('stock_camioneta');
-  let row=all.find(s=>String(s.producto_id)===String(producto_id)&&String(s.repartidor_id)===String(repartidorActual.id));
-  const body={
-    repartidor_id: repartidorActual.id,
-    producto_id: producto_id,
-    llenas: Math.max(0,(parseInt(row?.llenas)||0)+dLlenas),
-    vacias: Math.max(0,(parseInt(row?.vacias)||0)+dVacias),
-    defectuosas: Math.max(0,(parseInt(row?.defectuosas)||0)+(dDef||0))
-  };
-  // stock_camioneta.id es uuid NOT NULL: si ya existe usa ese, si es nuevo genera un uuid válido
-  if(row && row.id) body.id = row.id;
-  else body.id = crypto.randomUUID();
-  await pgPost('stock_camioneta', body);
-}    
-
-
-// Solo Garrafa 11, Garrafa 13, Tubo 45. El producto es el mismo, no importa si es Comercio, Particular o Mides.
 function kilosDe(p){
   // 1. Campos numéricos exactos: 11 tiene que ser 11, no "contiene 11"
   for(const c of [p.kilos, p.peso, p.peso_kg, p.capacidad]){
