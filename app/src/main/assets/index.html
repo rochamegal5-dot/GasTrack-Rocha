@@ -768,7 +768,8 @@ async function cobrarPendiente(id){
         const ms=document.getElementById('pagoPend_'+id).value;
         const all=await pgGet('ventas'); const v=all.find(x=>String(x.id)===String(id)); if(!v) return;
         let total=num(v.total); if(ms==='tarjeta_credito') total+=RECARGO_TARJETA_CREDITO*(parseInt(v.cantidad_llenas)||0);
-        await pgPost('ventas',{ ...v, estado:'Cobrado', metodo_pago:ms, total: total });
+        const cobro=await pgPost('ventas',{ accion:'cobrar_pendiente', id:String(id), metodo_pago:ms, total:total });
+        if(!cobro||cobro.ok!==true) throw new Error(cobro?.error||'No se pudo registrar el cobro.');
         hablar("Cobro registrado"); mostrarPendientes();
     }catch(e){ mostrarToast('Error','error'); }
 }
