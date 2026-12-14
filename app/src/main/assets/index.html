@@ -135,6 +135,7 @@
         <p class="font-bold mb-2" style="color:#1f2937;">Stock en Camioneta (Llenas):</p>
         <p class="text-xs mb-2" style="color:#6b7280;">Cuántas garrafas llenas salís a repartir</p>
         <div id="contenedorStockInicial" class="grid grid-cols-3 gap-2 mb-4"></div>
+        <p class="font-bold mb-1" style="color:#1f2937;">Otros productos (unidades):</p><p class="text-xs mb-2" style="color:#6b7280;">Carga independiente de accesorios y otros artículos.</p><div id="contenedorOtrosInicial" class="grid grid-cols-2 gap-2 mb-4"></div>
 
         <button onclick="registrarInicioJornada()" class="w-full py-4 rounded-xl font-black text-xl cursor-pointer btn-action" style="background:#374151; color:#ffffff;">EMPEZAR EL DIA →</button>
     </div>
@@ -194,6 +195,7 @@
             </div>
 
             <div class="grid grid-cols-2 gap-3">
+                <select id="ventaCategoriaProducto" onchange="cambiarCategoriaProducto()" class="block w-full px-3 py-3 border-2 rounded-lg text-sm font-bold" style="background:#ffffff !important;color:#000000 !important;border-color:#d1d5db;"><option value="gas">Gas</option><option value="otro">Otros</option></select>
                 <select id="ventaTipoGarrafa" onchange="calcularPrecioVenta()" class="block w-full px-3 py-3 border-2 rounded-lg text-sm cursor-pointer" style="background:#ffffff !important; color:#000000 !important; border-color:#d1d5db;"><option value="">-- Producto --</option></select>
                 <input type="number" id="ventaCantidad" value="1" min="1" step="1" oninput="calcularPrecioVenta()" onblur="arreglarCantidad()" class="block w-full px-3 py-3 border-2 rounded-lg text-sm text-center font-black" style="background:#ffffff !important; color:#000000 !important; border-color:#d1d5db;">
             </div>
@@ -317,6 +319,7 @@
 
         let repartidorActual = { id: '', nombre: '' };
         let productosCamioneta = [];
+        let productosOtrosCamioneta = [];
         let clientesCache = [];
         let fleteConfigurado = 0;
         const RECARGO_TARJETA_CREDITO = 100;
@@ -506,25 +509,24 @@ function filtrarProductosInicio(all){
 
  async function cargarDatosJornada(){
   const c=document.getElementById('contenedorStockInicial');
-  c.innerHTML='';
+  const co=document.getElementById('contenedorOtrosInicial');
+  c.innerHTML=''; if(co) co.innerHTML='';
   try{
     const all=await pgGet('productos');
-    console.log('TOTAL PRODUCTOS:', all.length, all.map(p=>p.nombre));
-    productosCamioneta = filtrarProductosInicio(all);
-    if(productosCamioneta.length < 3){
-      mostrarToast('Faltan productos: hay ' + productosCamioneta.length + ' de 3','error');
-    }
+    productosCamioneta=filtrarProductosInicio(all);
+    productosOtrosCamioneta=all.filter(p=>String(p.tipo||'').toLowerCase()==='otro' && p.venta_repartidor!==false && String(p.venta_repartidor).toLowerCase()!=='false' && p.venta_repartidor!==0);
+    if(productosCamioneta.length<3) mostrarToast('Faltan productos de gas: hay '+productosCamioneta.length+' de 3','error');
     productosCamioneta.forEach(p=>{
-      const d=document.createElement('div');
-      d.className='p-2 rounded-lg text-center';
-      d.style.background='#ffffff';
-      d.innerHTML='<label class="block text-xs font-bold mb-1" style="color:#1f2937;">'+p.nombre+'</label><input type="number" id="stockInicial_'+p.id+'" min="0" value="0" class="block w-full px-2 py-2 border-2 rounded-lg text-center font-black text-lg" style="background:#ffffff !important; color:#000000 !important; border-color:#d1d5db;">';
-      c.appendChild(d);
+      const d=document.createElement('div'); d.className='p-2 rounded-lg text-center'; d.style.background='#ffffff';
+      d.innerHTML='<label class="block text-xs font-bold mb-1" style="color:#1f2937;">'+p.nombre+'</label><input type="number" id="stockInicial_'+p.id+'" min="0" value="0" class="block w-full px-2 py-2 border-2 rounded-lg text-center font-black text-lg" style="background:#ffffff !important;color:#000000 !important;border-color:#d1d5db;">'; c.appendChild(d);
     });
-  }catch(e){
-    mostrarToast('Error cargando productos: ' + e.message,'error');
-  }
-}    
+    productosOtrosCamioneta.forEach(p=>{
+      const d=document.createElement('div'); d.className='p-2 rounded-lg text-center'; d.style.background='#f8fafc';
+      d.innerHTML='<label class="block text-xs font-bold mb-1" style="color:#1f2937;">'+p.nombre+'</label><input type="number" id="otroInicial_'+p.id+'" min="0" value="0" class="block w-full px-2 py-2 border-2 rounded-lg text-center font-black text-lg" style="background:#ffffff !important;color:#000000 !important;border-color:#d1d5db;">'; co.appendChild(d);
+    });
+    if(!productosOtrosCamioneta.length && co) co.innerHTML='<p class="text-xs" style="color:#64748b;">No hay productos Otros habilitados para reparto.</p>';
+  }catch(e){ mostrarToast('Error cargando productos: '+e.message,'error'); }
+} 
 
    
    // ============ BOTÓN EMPEZAR EL DÍA ============
