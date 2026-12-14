@@ -321,7 +321,7 @@
         let productosCamioneta = [];
         let productosOtrosCamioneta = [];
         let clientesCache = [];
-        let fleteConfigurado = 0;
+        let fleteConfigurado = 150; // Flete fijo para Particular y Particular MIDES
         const RECARGO_TARJETA_CREDITO = 100;
         let gpsWatchId = null;
         let lastGpsPosition = null;
@@ -342,7 +342,7 @@ function hablar(mensaje){ if('speechSynthesis' in window){ window.speechSynthesi
 
 document.addEventListener('DOMContentLoaded', async()=>{ await cargarRepartidoresLogin(); await cargarFlete(); verificarSesionPrevia(); });
 
-async function cargarFlete(){ try{ const conf=await pgGet('configuraciones'); const f=conf.find(c=>c.clave==='flete_reparto'); if(f) fleteConfigurado=num(f.valor); document.getElementById('textoFleteAuto').textContent="$"+fleteConfigurado.toLocaleString('es-UY'); }catch(e){} }
+async function cargarFlete(){ fleteConfigurado=150; const el=document.getElementById('textoFleteAuto'); if(el) el.textContent="$150"; }
 
 // CORREGIDO: Antonio y Jose siempre están, aunque la base falle
 async function cargarRepartidoresLogin(){
