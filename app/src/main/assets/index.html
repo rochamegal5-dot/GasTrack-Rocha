@@ -385,6 +385,8 @@ function iniciarSesion(){
   repartidorActual.nombre=s.options[s.selectedIndex].text;
   localStorage.setItem('rep_id',repartidorActual.id);
   localStorage.setItem('rep_nombre',repartidorActual.nombre);
+  // El seguimiento GPS comienza al seleccionar repartidor, sin exigir jornada.
+  try{ if(window.AndroidGPS) window.AndroidGPS.startGPS(String(repartidorActual.id)); }catch(e){ console.log('No se pudo iniciar GPS Android',e); }
 
   // Oculta Login, muestra Inicio Jornada
   document.getElementById('pantallaLogin').style.display='none';
@@ -400,6 +402,8 @@ function verificarSesionPrevia(){
   const rId=localStorage.getItem('rep_id'), rN=localStorage.getItem('rep_nombre'), jA=localStorage.getItem('jornada_activa');
   if(rId&&rN){
     repartidorActual.id=rId; repartidorActual.nombre=rN;
+    // Recupera el seguimiento aunque la jornada esté cerrada o aún no haya comenzado.
+    try{ if(window.AndroidGPS) window.AndroidGPS.startGPS(String(rId)); }catch(e){ console.log('No se pudo reanudar GPS Android',e); }
     document.getElementById('nombreRepartidorTop').textContent=rN;
     if(jA==='true'){
       // Ya tenía jornada abierta -> va directo a Ventas
@@ -595,7 +599,7 @@ function buscarStock(p){
         }
         localStorage.removeItem('jornada_pendiente_id');
         hablar("Jornada iniciada."); localStorage.setItem('jornada_activa','true');
-        try{ if(window.AndroidGPS) window.AndroidGPS.startGPS(String(repartidorActual.id)); }catch(e){}
+        // El GPS ya funciona independientemente de la jornada.
         // ABRIR VENTAS
         document.getElementById('pantallaInicioJornada').style.display='none';
         document.getElementById('pantallaTrabajo').style.display='block';
@@ -1009,9 +1013,9 @@ try{
     localStorage.removeItem('vuelto_inicio');
     localStorage.removeItem('entregado_parcial');
     window._detalleCierreActual = null;
+    // Se detiene solo la geolocalización auxiliar de esta pantalla; Android mantiene el GPS en segundo plano.
     detenerSeguimientoGPS();
-    try{ if(window.AndroidGPS) window.AndroidGPS.stopGPS(); }catch(e){}
-    hablar("Jornada finalizada.");
+    hablar("Jornada finalizada. El seguimiento GPS continúa activo.");
     document.getElementById('moduloCierre').style.display='none';
     document.getElementById('pantallaTrabajo').style.display='none';
     document.getElementById('pantallaInicioJornada').style.display='flex';
