@@ -656,10 +656,14 @@ async function cargarSelectsVentas(){
     productosCamioneta.forEach(p=>s.innerHTML+='<option value="'+p.id+'" data-precio="'+(p.precio_venta||p.precio||0)+'">'+p.nombre+' - $'+(p.precio_venta||p.precio||0)+'</option>');
     try{
       const pts=await pgGet('puntos_ruta');
-      // CORREGIDO: buscador muestra TODOS los puntos, no solo Comercio
-      // Después en la venta elegís si es Particular o Comercio
-      clientesCache=pts;
+      // Los puntos encontrados son prospectos, no clientes: se conservan para alertas GPS,
+      // pero no se ofrecen en el buscador de ventas hasta que se incorporen formalmente.
       puntosRutaCache=pts;
+      clientesCache=pts.filter(x => {
+        const tipo=String(x.tipo||'').trim().toLowerCase();
+        const categoria=String(x.categoria||'').trim().toLowerCase();
+        return tipo!=='encontrado' && categoria!=='prospecto';
+      });
       const dl=document.getElementById('lista-comercios'); dl.innerHTML='';
       clientesCache.forEach(x=>{ const o=document.createElement('option'); o.value=x.nombre; dl.appendChild(o); });
     }catch(e){}
@@ -879,19 +883,50 @@ function mostrarPantallaVentas(){
 // Se ve en la web en violeta
 function abrirEncontrado(){ document.getElementById('modalEncontrado').style.display='flex'; }
 function cerrarEncontrado(){ document.getElementById('modalEncontrado').style.display='none'; }
+function normalizarDatoEncontrado(valor){
+    return String(valor||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+}
 async function registrarEncontrado(){
     const nombre=document.getElementById('encNombre').value.trim();
     const telefono=document.getElementById('encTelefono').value.trim();
     if(!nombre){ mostrarToast('Poné el nombre','error'); return; }
-    if(!lastGpsPosition||!lastGpsPosition.lat){ mostrarToast('Sin ubicación todavía, esperá unos segundos','error'); return; }
+    if(!lastGpsPosition||!Number.isFinite(Number(lastGpsPosition.lat))||!Number.isFinite(Number(lastGpsPosition.lng))){ mostrarToast('Sin ubicación GPS válida, esperá unos segundos','error'); return; }
     try{
-      await pgPost('puntos_ruta',{ id: uid('pr'), nombre: nombre, telefono: telefono, latitud: lastGpsPosition.lat, longitud: lastGpsPosition.lng, tipo:'encontrado', fecha: new Date().toISOString() });
-      hablar("Encontrado guardado");
+      // Consultar datos actuales antes de guardar para no duplicar clientes ni prospectos.
+      const [clientesActuales,puntosActuales]=await Promise.all([pgGet('clientes'),pgGet('puntos_ruta')]);
+      const nombreKey=normalizarDatoEncontrado(nombre);
+      const telefonoKey=normalizarDatoEncontrado(telefono);
+      const clienteExistente=clientesActuales.find(c=>{
+        const nombreClienteKey=normalizarDatoEncontrado([c.nombre,c.apellido,c.nombre1,c.apellido1].filter(Boolean).join(' ')||c.nombre);
+        const telefonoClienteKey=normalizarDatoEncontrado(c.telefono||c.celular||c.telefono1||'');
+        return nombreKey && nombreClienteKey===nombreKey || telefonoKey && telefonoClienteKey===telefonoKey;
+      });
+      if(clienteExistente){
+        mostrarToast('Ya existe como cliente: '+(clienteExistente.nombre||nombre)+'. No se guardó otro registro.','error');
+        return;
+      }
+      const puntoExistente=puntosActuales.find(p=>{
+        const nombrePuntoKey=normalizarDatoEncontrado(p.nombre);
+        const telefonoPuntoKey=normalizarDatoEncontrado(p.telefono);
+        const mismoNombre=nombreKey && nombrePuntoKey===nombreKey;
+        const mismoTelefono=telefonoKey && telefonoPuntoKey===telefonoKey;
+        const distancia=calcularDistancia(Number(lastGpsPosition.lat),Number(lastGpsPosition.lng),num(p.latitud),num(p.longitud));
+        return mismoTelefono || mismoNombre && distancia<=100;
+      });
+      if(puntoExistente){
+        mostrarToast('Este comercio ya está registrado como punto: '+puntoExistente.nombre+'. No se duplicó.','error');
+        return;
+      }
+      const nuevoPunto={id:uid('pr'),nombre:nombre,telefono:telefono,latitud:Number(lastGpsPosition.lat),longitud:Number(lastGpsPosition.lng),tipo:'encontrado',categoria:'prospecto',fecha:new Date().toISOString()};
+      const resultado=await pgPost('puntos_ruta',nuevoPunto);
+      if(resultado && resultado.ok===false) throw new Error(resultado.error||'No se pudo guardar el comercio');
+      puntosRutaCache.push(nuevoPunto);
+      hablar("Comercio nuevo guardado como prospecto");
       cerrarEncontrado();
       document.getElementById('encNombre').value='';
       document.getElementById('encTelefono').value='';
-      mostrarToast('Encontrado guardado, se ve en la web');
-    }catch(e){ mostrarToast('Error: '+e.message,'error'); }
+      mostrarToast('Comercio guardado como prospecto. Todavía no es cliente.');
+    }catch(e){ mostrarToast('Error al guardar: '+e.message,'error'); }
 }
 
 // ============ GPS - NO TOCAR, ANDA AL 100% ============
