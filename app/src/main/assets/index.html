@@ -480,6 +480,12 @@ function kilosDe(p){
 
 function esProductoInicio(p){
   const n = String(p.nombre||'').toLowerCase();
+  const tipo = String(p.tipo||'gas').toLowerCase();
+  // La APK solo carga productos de gas habilitados para venta del repartidor.
+  // Si el campo aún no existe en un registro antiguo, se conserva la regla segura
+  // de admitir únicamente garrafas de 11, 13 y 45 kg.
+  if(p.venta_repartidor===false || String(p.venta_repartidor).toLowerCase()==='false' || p.venta_repartidor===0) return false;
+  if(tipo==='otro') return false;
   const esGarrafaOTubo = n.includes('garrafa') || n.includes('tubo');
   if(!esGarrafaOTubo) return false;
   return [11,13,45].includes(kilosDe(p));
