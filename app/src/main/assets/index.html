@@ -871,13 +871,9 @@ async function registrarVenta(){
     if(c<1){mostrarToast('Cantidad inválida','error');return;}
     const ventaId=uid('vta'), ev=(mp==='fiado')?'Pendiente':'Cobrado';
     if(esOtro){
-      const all=await pgGet('stock_otros_repartidor');
-      const fila=all.find(x=>String(x.repartidor_id)===String(repartidorActual.id)&&String(x.producto_id)===String(pid));
-      const disponible=parseInt(fila?.cantidad)||0;
-      if(c>disponible){mostrarToast('Stock insuficiente. Hay '+disponible+' unidades.','error');return;}
-      await pgPost('ventas',{id:ventaId,origen:'app',tipo_cliente:tc,tipo_venta:'venta_otro',repartidor_id:repartidorActual.id,cliente_id:cid,producto_id:pid,cantidad:c,total:t,metodo_pago:mp,estado:ev,fecha:new Date().toISOString(),kilos:0});
-      await pgPost('stock_otros_repartidor',{id:fila?.id||crypto.randomUUID(),repartidor_id:repartidorActual.id,producto_id:pid,cantidad:disponible-c});
-      await pgPost('movimientos_stock_otros',{id:uid('mso'),tipo_mov:'venta',producto_id:pid,repartidor_id:repartidorActual.id,cantidad:-c,referencia_id:ventaId,observaciones:'Venta desde APK',fecha:new Date().toISOString()});
+      const clienteActual=clientesCache.find(x=>String(x.id)===String(cid));
+      // El backend registra venta, descuenta stock y crea el movimiento en una sola transacción.
+      await pgPost('ventas',{id:ventaId,origen:'app',tipo_cliente:tc,tipo_venta:'venta_otro',repartidor_id:repartidorActual.id,cliente_id:cid,cliente_nombre:clienteActual?nombreCliente(clienteActual):'Cliente',producto_id:pid,cantidad:c,total:t,metodo_pago:mp,estado:ev,fecha:new Date().toISOString(),kilos:0});
     }else{
       const allSc=await pgGet('stock_camioneta'); const sc=allSc.find(x=>String(x.repartidor_id)===String(repartidorActual.id)&&String(x.producto_id)===String(pid));
       if(c>(sc?parseInt(sc.llenas)||0:0)){mostrarToast('Stock insuficiente','error');return;}
