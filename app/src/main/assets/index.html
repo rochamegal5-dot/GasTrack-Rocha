@@ -300,7 +300,7 @@
          
         async function pg(table, metodo='GET', body=null, extra=''){
           let url = API + '?table=' + table + extra;
-          let opt = { method: metodo, headers: { 'Content-Type': 'application/json' } };
+          let opt = { method: metodo, headers: { 'Content-Type': 'application/json' }, cache: 'no-store' };
           if(body) opt.body = JSON.stringify(body);
           const r = await fetch(url, opt);
           const j = await r.json().catch(()=>({}));
@@ -703,6 +703,10 @@ async function cargarSelectsVentas(){
       async function cambiarCategoriaProducto(){
   const categoria=document.getElementById('ventaCategoriaProducto')?.value||'gas';
   const sel=document.getElementById('ventaTipoGarrafa'); if(!sel)return;
+  // Actualiza el catálogo desde la web cada vez que se cambia de categoría.
+  const catalogo=await pgGet('productos');
+  productosCamioneta=filtrarProductosInicio(catalogo);
+  productosOtrosCamioneta=catalogo.filter(p=>String(p.tipo||'').toLowerCase()==='otro' && p.venta_repartidor!==false && String(p.venta_repartidor).toLowerCase()!=='false' && p.venta_repartidor!==0);
   sel.innerHTML='<option value="">-- Producto --</option>';
   if(categoria==='otro'){
     const stock=await pgGet('stock_otros_repartidor');
