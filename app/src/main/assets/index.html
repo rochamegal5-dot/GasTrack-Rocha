@@ -582,7 +582,8 @@ function buscarStock(p){
           if(cant>0) movsOtros.push({producto_id:p.id,cantidad:cant});
         }
         if(totalCargado===0 && movsOtros.length===0){ mostrarToast('Cargá al menos un producto para iniciar la jornada','error'); return; }
-        const jornadaId=uid('jor');
+        const jornadaId=localStorage.getItem('jornada_pendiente_id')||uid('jor');
+        localStorage.setItem('jornada_pendiente_id',jornadaId);
         await pgPost('jornadas',{ id: jornadaId, repartidor_id: repartidorActual.id, fecha: hoyUY(), km_inicio: parseInt(km), stock_11_inicial: s11, stock_13_inicial: s13, stock_45_inicial: s45, cambio_inicial: num(v), estado:'abierta' });
         for(const m of movs){
             await ajustarStockDeposito(m.producto_id,-m.cantidad,0);
@@ -592,6 +593,7 @@ function buscarStock(p){
         if(movsOtros.length){
           await pgPost('stock_otros_deposito',{accion:'cargar_jornada',referencia_id:jornadaId,repartidor_id:repartidorActual.id,items:movsOtros});
         }
+        localStorage.removeItem('jornada_pendiente_id');
         hablar("Jornada iniciada."); localStorage.setItem('jornada_activa','true');
         try{ if(window.AndroidGPS) window.AndroidGPS.startGPS(String(repartidorActual.id)); }catch(e){}
         // ABRIR VENTAS
