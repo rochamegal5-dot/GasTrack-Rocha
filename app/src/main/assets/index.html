@@ -861,24 +861,31 @@ async function cerrarJornada(){
     try{
       await pgPost('cierres',{ id: uid('cie'), repartidor_id: repartidorActual.id, tipo:'final', monto: window._detalleCierreActual?window._detalleCierreActual.aEntregar:0, detalle: window._detalleCierreActual?window._detalleCierreActual.detalleHtml:'', total_vendido: window._detalleCierreActual?window._detalleCierreActual.total:0, efectivo: window._detalleCierreActual?window._detalleCierreActual.efectivo:0, transferencia: window._detalleCierreActual?window._detalleCierreActual.transferencia:0, fecha: new Date().toISOString() });
     }catch(e){ console.log('cierres falló', e.message); }
-    try{
-      const all=await pgGet('jornadas');
-      const j=all.find(x=>String(x.repartidor_id)===String(repartidorActual.id)&&x.estado==='abierta');
-      if(j) await pgPost('jornadas',{ ...j, estado:'cerrada' });
-    }catch(e){ mostrarToast('No se pudo cerrar jornada: '+e.message,'error'); }
-
-  
     // Devuelve todo lo que quedó en la camioneta al depósito
 try{
   const sc = await pgGet('stock_camioneta');
   const mio = sc.filter(x => String(x.repartidor_id)===String(repartidorActual.id));
   for(const r of mio){
-    if((parseInt(r.llenas)||0) > 0 || (parseInt(r.vacias)||0) > 0 || (parseInt(r.defectuosas)||0) > 0){
-      await ajustarStockDeposito(r.producto_id, parseInt(r.llenas)||0, parseInt(r.vacias)||0, parseInt(r.defectuosas)||0);
-      await ajustarStockCamioneta(r.producto_id, -(parseInt(r.llenas)||0), -(parseInt(r.vacias)||0), -(parseInt(r.defectuosas)||0));
+    const llenas=parseInt(r.llenas)||0, vacias=parseInt(r.vacias)||0, defectuosas=parseInt(r.defectuosas)||0;
+    if(llenas>0||vacias>0||defectuosas>0){
+      await registrarTransferenciaCamioneta('devolver_camioneta',r.producto_id,llenas,vacias,defectuosas);
     }
   }
-}catch(e){}
+}catch(e){
+  mostrarToast('No se pudo devolver todo el stock al depósito: '+e.message+'. La jornada queda abierta para corregirlo.','error');
+  return;
+}
+try{
+  const all=await pgGet('jornadas');
+  const j=all.find(x=>String(x.repartidor_id)===String(repartidorActual.id)&&x.estado==='abierta');
+  if(j){
+    const cerrada=await pgPost('jornadas',{...j,estado:'cerrada'});
+    if(!cerrada||cerrada.ok!==true) throw new Error(cerrada?.error||'No se pudo cerrar la jornada.');
+  }
+}catch(e){
+  mostrarToast('El stock volvió al depósito, pero no se pudo cerrar la jornada: '+e.message,'error');
+  return;
+}
     localStorage.removeItem('jornada_activa');
     localStorage.removeItem('km_inicio');
     localStorage.removeItem('vuelto_inicio');
