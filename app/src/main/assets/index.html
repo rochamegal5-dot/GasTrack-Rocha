@@ -309,12 +309,10 @@
         async function pgGet(table, extra=''){ const d = await pg(table,'GET',null,extra); return Array.isArray(d)?d:[]; }
         async function pgPost(table, body){ return await pg(table,'POST',body); }
         async function verificarBackendInventario(){
-          if(backendInventoryReady) return true;
           const versiones=await pgGet('version');
           if(!versiones.some(x=>x.version==='gastrack-inventory-20261214-v2')){
             throw new Error('El backend de inventario todavía no está actualizado. El GPS sigue activo; las operaciones de stock y ventas quedan protegidas hasta que se publique la versión nueva.');
           }
-          backendInventoryReady=true;
           return true;
         }
         function uid(p){ return crypto.randomUUID(); }
@@ -327,7 +325,6 @@
         let productosCamioneta = [];
         let clientesCache = [];
         let fleteConfigurado = 0;
-        let backendInventoryReady = false;
         const RECARGO_TARJETA_CREDITO = 100;
         let gpsWatchId = null;
         let lastGpsPosition = null;
