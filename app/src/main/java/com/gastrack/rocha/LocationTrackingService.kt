@@ -164,10 +164,18 @@ if (!id.isNullOrEmpty()) {
 
     private fun onNuevaUbicacion(location: Location) {
         // Filtro: si la precisión es mala, no mandar basura a la web
-        if (location.accuracy > 30) {
+        if (location.accuracy > 50) {
             Log.d(TAG, "Descartada por precisión: ${location.accuracy}")
             return
         }
+
+        // Compartir la última ubicación válida con el WebView para registrar puntos Encontrados.
+        getSharedPreferences("gastrack_prefs", Context.MODE_PRIVATE).edit()
+            .putString("last_lat", location.latitude.toString())
+            .putString("last_lng", location.longitude.toString())
+            .putLong("last_location_time", System.currentTimeMillis())
+            .putFloat("last_location_accuracy", location.accuracy)
+            .apply()
 
         // Velocidad en km/h
         val velocidadKmh = if (location.hasSpeed()) {
