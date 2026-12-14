@@ -1037,11 +1037,44 @@ function cerrarEncontrado(){ document.getElementById('modalEncontrado').style.di
 function normalizarDatoEncontrado(valor){
     return String(valor||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 }
+async function obtenerUbicacionParaEncontrado(){
+    // Android nativo es la fuente principal del GPS; no dependemos de que WebView ya haya recibido watchPosition.
+    try{
+      if(window.AndroidGPS && typeof window.AndroidGPS.getLastLocation==='function'){
+        const raw=window.AndroidGPS.getLastLocation();
+        if(raw){
+          const p=JSON.parse(raw);
+          const edad=Date.now()-Number(p.timestamp||0);
+          if(Number.isFinite(Number(p.lat))&&Number.isFinite(Number(p.lng))&&Number(p.lat)!==0&&Number(p.lng)!==0&&edad>=0&&edad<=120000&&Number(p.accuracy||999)<=50){
+            lastGpsPosition={...(lastGpsPosition||{}),lat:Number(p.lat),lng:Number(p.lng)};
+            return {lat:Number(p.lat),lng:Number(p.lng)};
+          }
+        }
+      }
+    }catch(e){ console.log('No se pudo leer GPS nativo',e); }
+    // Respaldo: pedir una lectura fresca al geolocalizador del WebView.
+    if(navigator.geolocation){
+      const pos=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:0,timeout:20000}));
+      const lat=Number(pos.coords.latitude),lng=Number(pos.coords.longitude);
+      if(Number.isFinite(lat)&&Number.isFinite(lng)&&lat!==0&&lng!==0&&Number(pos.coords.accuracy||999)<=100){
+        lastGpsPosition={...(lastGpsPosition||{}),lat,lng};
+        return {lat,lng};
+      }
+    }
+    throw new Error('No se obtuvo una posición GPS reciente y precisa');
+}
 async function registrarEncontrado(){
     const nombre=document.getElementById('encNombre').value.trim();
     const telefono=document.getElementById('encTelefono').value.trim();
     if(!nombre){ mostrarToast('Poné el nombre','error'); return; }
-    if(!lastGpsPosition||!Number.isFinite(Number(lastGpsPosition.lat))||!Number.isFinite(Number(lastGpsPosition.lng))){ mostrarToast('Sin ubicación GPS válida, esperá unos segundos','error'); return; }
+    let ubicacion;
+    try{
+      mostrarToast('Buscando ubicación GPS actual…','info');
+      ubicacion=await obtenerUbicacionParaEncontrado();
+    }catch(e){
+      mostrarToast('Sin ubicación GPS válida. Activá ubicación precisa y esperá señal GPS.','error');
+      return;
+    }
     try{
       // Consultar datos actuales antes de guardar para no duplicar clientes ni prospectos.
       const [clientesActuales,puntosActuales]=await Promise.all([pgGet('clientes'),pgGet('puntos_ruta')]);
@@ -1068,7 +1101,7 @@ async function registrarEncontrado(){
         mostrarToast('Este comercio ya está registrado como punto: '+puntoExistente.nombre+'. No se duplicó.','error');
         return;
       }
-      const nuevoPunto={id:uid('pr'),nombre:nombre,telefono:telefono,latitud:Number(lastGpsPosition.lat),longitud:Number(lastGpsPosition.lng),tipo:'encontrado',categoria:'prospecto',fecha:new Date().toISOString()};
+      const nuevoPunto={id:uid('pr'),nombre:nombre,telefono:telefono,latitud:ubicacion.lat,longitud:ubicacion.lng,tipo:'encontrado',categoria:'prospecto',fecha:new Date().toISOString()};
       const resultado=await pgPost('puntos_ruta',nuevoPunto);
       if(resultado && resultado.ok===false) throw new Error(resultado.error||'No se pudo guardar el comercio');
       puntosRutaCache.push(nuevoPunto);
