@@ -703,7 +703,6 @@ async function cargarSelectsVentas(){
       async function cambiarCategoriaProducto(){
   const categoria=document.getElementById('ventaCategoriaProducto')?.value||'gas';
   const sel=document.getElementById('ventaTipoGarrafa'); if(!sel)return;
-  // Actualiza el catálogo desde la web cada vez que se cambia de categoría.
   const catalogo=await pgGet('productos');
   productosCamioneta=filtrarProductosInicio(catalogo);
   productosOtrosCamioneta=catalogo.filter(p=>String(p.tipo||'').toLowerCase()==='otro' && p.venta_repartidor!==false && String(p.venta_repartidor).toLowerCase()!=='false' && p.venta_repartidor!==0);
@@ -711,7 +710,23 @@ async function cargarSelectsVentas(){
   if(categoria==='otro'){
     const stock=await pgGet('stock_otros_repartidor');
     const propio=stock.filter(x=>String(x.repartidor_id)===String(repartidorActual.id));
-    productosOtrosCamioneta.forEach(p=>{const q=parseInt(propio.find(x=>String(x.producto_id)===String(p.id))?.cantidad)||0;const o=document.createElement('option');o.value=p.id;o.dataset.precio=p.precio_venta||p.precio||0;o.dataset.categoria='otro';o.dataset.stock=q;o.textContent=p.nombre+' - 
+    productosOtrosCamioneta.forEach(p=>{
+      const q=parseInt(propio.find(x=>String(x.producto_id)===String(p.id))?.cantidad)||0;
+      const o=document.createElement('option'); o.value=p.id; o.dataset.precio=p.precio_venta||p.precio||0; o.dataset.categoria='otro'; o.dataset.stock=q;
+      o.textContent=p.nombre+' - $'+(p.precio_venta||p.precio||0)+' (Stock: '+q+')'; sel.appendChild(o);
+    });
+    document.getElementById('ventaModoVenta').style.display='none';
+    document.getElementById('ventaModoVenta').value='envase_gas';
+  }else{
+    productosCamioneta.forEach(p=>{
+      const o=document.createElement('option'); o.value=p.id; o.dataset.precio=p.precio_venta||p.precio||0; o.dataset.categoria='gas';
+      o.textContent=p.nombre+' - $'+(p.precio_venta||p.precio||0); sel.appendChild(o);
+    });
+    document.getElementById('ventaModoVenta').style.display='';
+  }
+  calcularPrecioVenta();
+}
+
 function actualizarGarrafas(){
   const t=document.getElementById('ventaTipoCliente').value;
   document.getElementById('inputClienteId').value='';
