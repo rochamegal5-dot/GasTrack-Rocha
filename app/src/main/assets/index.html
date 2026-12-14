@@ -191,7 +191,7 @@
             </div>
 
             <div id="seccionFlete" style="display: none;" class="p-3 rounded-lg text-center" >
-                <p class="text-xs font-bold" style="color:#1f2937;">🚚 Incluye Flete de Reparto - Solo Particular</p><p class="text-2xl font-black" style="color:#1f2937;" id="textoFleteAuto">$0</p>
+                <p class="text-xs font-bold" style="color:#1f2937;">🚚 Flete de Reparto - Particular / Particular MIDES</p><p class="text-2xl font-black" style="color:#1f2937;" id="textoFleteAuto">$0</p>
             </div>
 
             <div class="mb-1"><label for="ventaCategoriaProducto" class="block text-xs font-black mb-1" style="color:#374151;">TIPO DE PRODUCTO</label><div class="grid grid-cols-2 gap-2"><select id="ventaCategoriaProducto" onchange="cambiarCategoriaProducto()" class="block w-full px-3 py-3 border-2 rounded-lg text-sm font-bold" style="background:#ffffff !important;color:#000000 !important;border-color:#d1d5db;"><option value="gas">🔥 GAS</option><option value="otro">📦 OTROS</option></select><button type="button" onclick="forzarActualizarProductos()" class="px-2 py-3 border-2 rounded-lg text-xs font-bold" style="background:#f3f4f6;color:#1f2937;border-color:#d1d5db;">↻ Actualizar productos</button></div></div>
@@ -322,7 +322,7 @@
         let productosGasVenta = [];
         let productosOtrosCamioneta = [];
         let clientesCache = [];
-        let fleteConfigurado = 150; // Flete fijo para Particular y Particular MIDES
+        let fleteConfigurado = 154; // Valor de referencia; el cálculo distingue Particular y Particular MIDES
         const RECARGO_TARJETA_CREDITO = 100;
         let gpsWatchId = null;
         let lastGpsPosition = null;
@@ -343,7 +343,8 @@ function hablar(mensaje){ if('speechSynthesis' in window){ window.speechSynthesi
 
 document.addEventListener('DOMContentLoaded', async()=>{ await cargarRepartidoresLogin(); await cargarFlete(); verificarSesionPrevia(); });
 
-async function cargarFlete(){ fleteConfigurado=150; const el=document.getElementById('textoFleteAuto'); if(el) el.textContent="$150"; }
+async function cargarFlete(){ fleteConfigurado=154; actualizarTextoFlete(); }
+function actualizarTextoFlete(){ const tc=document.getElementById('ventaTipoCliente')?.value; const el=document.getElementById('textoFleteAuto'); if(el) el.textContent=tc==='particular'?'$154':(tc==='particular_mides'?'$152':'$0'); }
 
 // CORREGIDO: Antonio y Jose siempre están, aunque la base falle
 async function cargarRepartidoresLogin(){
@@ -780,7 +781,7 @@ function calcularPrecioVenta(){
   const ps=document.getElementById('ventaTipoGarrafa'), opt=ps.options[ps.selectedIndex], pb=parseFloat(opt?.dataset.precio||0), c=parseInt(document.getElementById('ventaCantidad').value)||0, m=document.getElementById('ventaModoVenta').value, tc=document.getElementById('ventaTipoCliente').value, mp=document.getElementById('ventaModalidad').value;
   const esOtro=opt?.dataset?.categoria==='otro';
   let sub=0; if(!esOtro && m==='cambio_falla') sub=0; else sub=pb*c;
-  let fl=0; if(!esOtro && (tc==='particular'||tc==='particular_mides')&&m!=='cambio_falla') fl=fleteConfigurado;
+  let fl=0; if(!esOtro && m!=='cambio_falla'){ if(tc==='particular') fl=154; else if(tc==='particular_mides') fl=152; }
   let rc=0; if(mp==='tarjeta_credito' && !(!esOtro && m==='cambio_falla')) rc=RECARGO_TARJETA_CREDITO*c;
   document.getElementById('ventaTotalOculto').value=sub+fl+rc;
   document.getElementById('ventaTotalPantalla').textContent=String.fromCharCode(36)+(sub+fl+rc).toLocaleString('es-UY');
