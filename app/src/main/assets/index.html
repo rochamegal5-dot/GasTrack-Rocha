@@ -743,7 +743,9 @@ async function registrarVenta(){
         if(c>(sc?parseInt(sc.llenas)||0:0)){ mostrarToast('Stock insuficiente','error'); return; }
         let vr=(m==='intercambio')?c:0, df=(m==='cambio_falla')?c:0, ev=(mp==='fiado')?'Pendiente':'Cobrado';
         const ventaId=uid('vta');
-        const resultado=await pgPost('ventas',{ id: ventaId, origen:'app', tipo_cliente: tc, tipo_venta:m, repartidor_id:repartidorActual.id, cliente_id:cid, producto_id:pid, cantidad_llenas:c, cantidad_vacias:vr, cantidad_defectuosas:df, total:t, metodo_pago:mp, estado:ev, fecha: new Date().toISOString() });
+        const fleteVenta=(tc==='particular'||tc==='particular_mides')&&m!=='cambio_falla'?fleteConfigurado:0;
+        const clienteNombre=document.getElementById('inputClienteNombre').value||'Cliente';
+        const resultado=await pgPost('ventas',{ id: ventaId, origen:'app', tipo_cliente: tc, tipo_venta:m, repartidor_id:repartidorActual.id, cliente_id:cid, cliente_nombre:clienteNombre, producto_id:pid, cantidad_llenas:c, cantidad_vacias:vr, cantidad_defectuosas:df, flete:fleteVenta, total:t, metodo_pago:mp, estado:ev, fecha: new Date().toISOString() });
         if(!resultado||resultado.ok!==true) throw new Error(resultado?.error||'No se pudo registrar la venta ni descontar el stock de la camioneta.');
         hablar(ev==='Pendiente'?"Fiada registrada":"Venta registrada");
         document.getElementById('modalConfirmVenta').style.display='none'; document.getElementById('ventaCantidad').value=1; document.getElementById('ventaTotalPantalla').textContent="$0"; document.getElementById('inputClienteNombre').value=''; document.getElementById('inputClienteId').value=''; document.getElementById('ventaTipoCliente').value=''; document.getElementById('ventaModalidad').value='efectivo'; actualizarGarrafas(); cargarStockCamionetaUI(); mostrarToast('¡Venta registrada!');
