@@ -185,8 +185,7 @@
 
             <div id="seccionClienteComercio" style="display: none;">
                 <div id="alertaGeocerca" style="display: none;" class="p-2 border rounded-lg text-xs font-bold text-center mb-2" >📍 Venta automática en este local</div>
-                <input type="text" id="inputClienteNombre" list="lista-comercios" placeholder="Escriba nombre del comercio..." class="block w-full px-3 py-3 border-2 rounded-lg text-sm font-bold cursor-text" style="background:#ffffff !important; color:#000000 !important; border-color:#d1d5db;" oninput="seleccionarCliente()">
-                <datalist id="lista-comercios"></datalist><input type="hidden" id="inputClienteId" value="">
+                <input type="text" id="inputClienteNombre" placeholder="Comercio detectado por GPS" readonly class="block w-full px-3 py-3 border-2 rounded-lg text-sm font-bold" style="background:#f3f4f6 !important; color:#000000 !important; border-color:#d1d5db;"><input type="hidden" id="inputClienteId" value=""><p id="estadoComercioGPS" class="text-xs font-bold text-center mt-1" style="color:#4b5563;">Se identificará automáticamente al estar a 2 metros o menos.</p>
                 <div id="avisoBloqueoComercio" style="display:none;" class="p-2 bg-red-100 border border-red-400 text-red-800 rounded-lg text-xs font-bold text-center mt-2">⛔ Este punto NO está marcado como Comercio. Solo podés vender como Particular.</div>
             </div>
 
@@ -689,16 +688,12 @@ async function cargarSelectsVentas(){
     await cambiarCategoriaProducto();
     try{
       const pts=await pgGet('puntos_ruta');
-      // Los puntos encontrados son prospectos, no clientes: se conservan para alertas GPS,
-      // pero no se ofrecen en el buscador de ventas hasta que se incorporen formalmente.
-      puntosRutaCache=pts;
-      clientesCache=pts.filter(x => {
+      puntosRutaCache=Array.isArray(pts)?pts:[];
+      clientesCache=puntosRutaCache.filter(x => {
         const tipo=String(x.tipo||'').trim().toLowerCase();
         const categoria=String(x.categoria||'').trim().toLowerCase();
         return tipo!=='encontrado' && categoria!=='prospecto';
       });
-      const dl=document.getElementById('lista-comercios'); dl.innerHTML='';
-      clientesCache.forEach(x=>{ const o=document.createElement('option'); o.value=x.nombre; dl.appendChild(o); });
     }catch(e){}
 }
      
@@ -753,26 +748,84 @@ function actualizarGarrafas(){
   const t=document.getElementById('ventaTipoCliente').value;
   document.getElementById('inputClienteId').value='';
   document.getElementById('inputClienteNombre').value='';
-  document.getElementById('seccionClienteComercio').style.display=(t==='comercio'||t==='comercio_especial'||t==='comercio_mides')?'block':'none';
+  document.getElementById('seccionClienteComercio').style.display=t.startsWith('comercio')?'block':'none';
   document.getElementById('seccionFlete').style.display=(document.getElementById('ventaCategoriaProducto')?.value!=='otro' && (t==='particular'||t==='particular_mides'))?'block':'none';
   actualizarTextoFlete();
   const av=document.getElementById('avisoBloqueoComercio'); if(av) av.style.display='none';
   document.getElementById('alertaGeocerca').style.display='none';
+  const estado=document.getElementById('estadoComercioGPS');
+  if(estado) estado.textContent='Se identificará automáticamente al estar a 2 metros o menos.';
   calcularPrecioVenta();
+  if(t.startsWith('comercio')) resolverComercioPorGPS();
 }
 
-// ============ CUANDO ELEGÍS UN CLIENTE DEL BUSCADOR ============
-function seleccionarCliente(){
-  const n=document.getElementById('inputClienteNombre').value;
-  const c=clientesCache.find(x=>x.nombre===n);
-  document.getElementById('inputClienteId').value=c?c.id:'';
-  document.getElementById('alertaGeocerca').style.display=c?'block':'none';
-  // Si elegiste Comercio pero el punto NO es Comercio, avisa
-  const av=document.getElementById('avisoBloqueoComercio');
-  const tc=document.getElementById('ventaTipoCliente').value;
-  const esComercio = c && String(c.tipo||c.categoria||'').toLowerCase().includes('comercio');
-  if(av) av.style.display=(tc.startsWith('comercio') && c && !esComercio)?'block':'none';
-  if(av && tc.startsWith('comercio') && c && !esComercio) av.textContent='⚠ Este punto NO está marcado como Comercio. No podés venderlo como Comercio. Cambiá a Particular.';
+// Identifica el comercio exclusivamente por proximidad GPS; no hay buscador ni selección manual.
+async function resolverComercioPorGPS(){
+  const estado=document.getElementById('estadoComercioGPS');
+  const nombre=document.getElementById('inputClienteNombre');
+  const id=document.getElementById('inputClienteId');
+  const tipo=document.getElementById('ventaTipoCliente').value;
+  if(!tipo.startsWith('comercio')) return;
+  if(!lastGpsPosition || !Number.isFinite(Number(lastGpsPosition.lat)) || !Number.isFinite(Number(lastGpsPosition.lng))){
+    if(estado) estado.textContent='Esperando una ubicación GPS válida…';
+    mostrarToast('Esperá a que el GPS obtenga tu ubicación para identificar el comercio','error');
+    return;
+  }
+  try{
+    if(!Array.isArray(puntosRutaCache) || puntosRutaCache.length===0) await cargarPuntosRutaApp();
+    const cercanos=puntosRutaCache.map(p=>({
+      punto:p,
+      distancia:calcularDistancia(Number(lastGpsPosition.lat),Number(lastGpsPosition.lng),num(p.latitud),num(p.longitud))
+    })).filter(x=>Number.isFinite(x.distancia)).sort((a,b)=>a.distancia-b.distancia);
+    const encontrado=cercanos.find(x=>x.distancia<=2 && (String(x.punto.tipo||'').toLowerCase().includes('comercio') || String(x.punto.categoria||'').toLowerCase().includes('comercio')));
+    if(encontrado){
+      nombre.value=encontrado.punto.nombre||'Comercio identificado';
+      id.value=encontrado.punto.id;
+      document.getElementById('alertaGeocerca').style.display='block';
+      if(estado) estado.textContent='Comercio identificado a '+encontrado.distancia.toFixed(1)+' m.';
+      return;
+    }
+    if(estado) estado.textContent='No hay un comercio registrado a 2 metros o menos.';
+    if(!confirm('No hay un comercio registrado a 2 metros o menos de tu ubicación. ¿Querés ingresarlo como nuevo cliente Comercio?')) return;
+    const nuevoNombre=prompt('Ingresá el nombre del comercio:');
+    if(!nuevoNombre || !nuevoNombre.trim()) return;
+    // Evita duplicar si ya existe un comercio con el mismo nombre y ubicación inmediata.
+    const clave=normalizarDatoEncontrado(nuevoNombre);
+    const duplicado=puntosRutaCache.find(p=>
+      normalizarDatoEncontrado(p.nombre)===clave &&
+      calcularDistancia(Number(lastGpsPosition.lat),Number(lastGpsPosition.lng),num(p.latitud),num(p.longitud))<=2 &&
+      (String(p.tipo||'').toLowerCase().includes('comercio') || String(p.categoria||'').toLowerCase().includes('comercio'))
+    );
+    if(duplicado){
+      nombre.value=duplicado.nombre||nuevoNombre.trim();
+      id.value=duplicado.id;
+      document.getElementById('alertaGeocerca').style.display='block';
+      if(estado) estado.textContent='Comercio existente identificado.';
+      return;
+    }
+    const puntoNuevo={
+      id:uid('pr'),
+      nombre:nuevoNombre.trim(),
+      latitud:Number(lastGpsPosition.lat),
+      longitud:Number(lastGpsPosition.lng),
+      tipo:'comercio',
+      categoria:'cliente',
+      fecha:new Date().toISOString()
+    };
+    const resultado=await pgPost('puntos_ruta',puntoNuevo);
+    if(resultado && resultado.ok===false) throw new Error(resultado.error||'No se pudo guardar el comercio');
+    puntosRutaCache.push(puntoNuevo);
+    clientesCache.push(puntoNuevo);
+    nombre.value=puntoNuevo.nombre;
+    id.value=puntoNuevo.id;
+    document.getElementById('alertaGeocerca').style.display='block';
+    if(estado) estado.textContent='Nuevo cliente Comercio registrado. Podés continuar con la venta.';
+    mostrarToast('Cliente Comercio registrado. Continuá con la venta.');
+  }catch(e){
+    console.error('No se pudo identificar/registrar comercio:',e);
+    if(estado) estado.textContent='No se pudo identificar el comercio.';
+    mostrarToast('Error con el comercio: '+e.message,'error');
+  }
 }
 
 // ============ CALCULA EL TOTAL ============
@@ -798,8 +851,8 @@ function preValidarVenta(){
   if(tc.startsWith('comercio')){
     const cid=document.getElementById('inputClienteId').value;
     const punto=clientesCache.find(x=>String(x.id)===String(cid));
-    const esComercio=punto && String(punto.tipo||punto.categoria||'').toLowerCase().includes('comercio');
-    if(!cid||!esComercio){mostrarToast('Este punto NO está marcado como Comercio. Solo podés venderlo como Particular','error');return;}
+    const esComercio=punto && (String(punto.tipo||'').toLowerCase().includes('comercio') || String(punto.categoria||'').toLowerCase().includes('comercio'));
+    if(!cid||!esComercio){mostrarToast('Esperá la identificación GPS o registrá el comercio para continuar','error');return;}
   }
   const ps=document.getElementById('ventaTipoGarrafa'), opt=ps.options[ps.selectedIndex], pn=opt.text.split(' - ')[0], mt=document.getElementById('ventaModalidad').options[document.getElementById('ventaModalidad').selectedIndex].text;
   const md=opt.dataset.categoria==='otro'?'Venta de producto (Otros)':document.getElementById('ventaModoVenta').options[document.getElementById('ventaModoVenta').selectedIndex].text;
