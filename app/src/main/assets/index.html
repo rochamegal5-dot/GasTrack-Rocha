@@ -436,7 +436,23 @@ async function ajustarStockDeposito(producto_id, dLlenas, dVacias, dDef){
 
 
 
- async function ajustarStockCamioneta(producto_id, dLlenas, dVacias, dDef){
+ async function registrarTransferenciaCamioneta(tipo_mov, producto_id, llenas, vacias=0, defectuosas=0){
+  const resultado=await pgPost('deposito',{
+    accion:'transferir_camioneta',
+    tipo_mov,
+    producto_id:String(producto_id),
+    repartidor_id:String(repartidorActual.id),
+    llenas:Number(llenas)||0,
+    vacias:Number(vacias)||0,
+    defectuosas:Number(defectuosas)||0,
+    movimiento_id:uid('mov'),
+    id_camioneta:crypto.randomUUID()
+  });
+  if(!resultado||resultado.ok!==true) throw new Error(resultado?.error||'No se pudo transferir el stock.');
+  return resultado;
+}
+
+async function ajustarStockCamioneta(producto_id, dLlenas, dVacias, dDef){
   const all=await pgGet('stock_camioneta');
   let row=all.find(s=>String(s.producto_id)===String(producto_id)&&String(s.repartidor_id)===String(repartidorActual.id));
   const body={
@@ -563,12 +579,11 @@ function buscarStock(p){
         }
         if(!valid) return;
         if(totalCargado===0){ mostrarToast('Cargá al menos 1 garrafa','error'); return; }
-        await pgPost('jornadas',{ id: uid('jor'), repartidor_id: repartidorActual.id, fecha: hoyUY(), km_inicio: parseInt(km), stock_11_inicial: s11, stock_13_inicial: s13, stock_45_inicial: s45, cambio_inicial: num(v), estado:'abierta' });
         for(const m of movs){
-            await ajustarStockDeposito(m.producto_id,-m.cantidad,0);
-            await ajustarStockCamioneta(m.producto_id,m.cantidad,0,0);
-            await pgPost('movimientos_stock',{ id: uid('mov'), tipo_mov:'carga_camioneta', producto_id:m.producto_id, repartidor_id:repartidorActual.id, llenas:m.cantidad, vacias:0, defectuosas:0, observaciones:'Carga inicial', fecha: new Date().toISOString() });
+            await registrarTransferenciaCamioneta('carga_camioneta',m.producto_id,m.cantidad,0,0);
         }
+        const jornada=await pgPost('jornadas',{ id: uid('jor'), repartidor_id: repartidorActual.id, fecha: hoyUY(), km_inicio: parseInt(km), stock_11_inicial: s11, stock_13_inicial: s13, stock_45_inicial: s45, cambio_inicial: num(v), estado:'abierta' });
+        if(!jornada||jornada.ok===false) throw new Error(jornada?.error||'No se pudo guardar la jornada.');
         hablar("Jornada iniciada."); localStorage.setItem('jornada_activa','true');
         try{ if(window.AndroidGPS) window.AndroidGPS.startGPS(String(repartidorActual.id)); }catch(e){}
         // ABRIR VENTAS
@@ -642,9 +657,7 @@ async function registrarRecarga(){
         if(!valid) return;
         if(movs.length===0){ mostrarToast('Pone algo en la recarga','error'); return; }
         for(const m of movs){
-        await ajustarStockDeposito(m.pid,-m.l,m.v,m.df);
-          await ajustarStockCamioneta(m.pid,m.l,-m.v,-m.df);
-          await pgPost('movimientos_stock',{ id: uid('mov'), tipo_mov:'recarga_camioneta', producto_id:m.pid, repartidor_id:repartidorActual.id, llenas:m.l, vacias:-m.v, defectuosas:-m.df, fecha: new Date().toISOString() });
+        await registrarTransferenciaCamioneta('recarga_camioneta',m.pid,m.l,m.v,m.df);
         }
         hablar("Recarga exitosa"); cerrarRecarga(); cargarStockCamionetaUI();
     }catch(e){ mostrarToast('Error: '+e.message,'error'); }
@@ -730,9 +743,8 @@ async function registrarVenta(){
         if(c>(sc?parseInt(sc.llenas)||0:0)){ mostrarToast('Stock insuficiente','error'); return; }
         let vr=(m==='intercambio')?c:0, df=(m==='cambio_falla')?c:0, ev=(mp==='fiado')?'Pendiente':'Cobrado';
         const ventaId=uid('vta');
-        await pgPost('ventas',{ id: ventaId, origen:'app', tipo_cliente: tc, tipo_venta:m, repartidor_id:repartidorActual.id, cliente_id:cid, producto_id:pid, cantidad_llenas:c, cantidad_vacias:vr, cantidad_defectuosas:df, total:t, metodo_pago:mp, estado:ev, fecha: new Date().toISOString() });
-        await ajustarStockCamioneta(pid,-c,vr,df);
-        await pgPost('movimientos_stock',{ id: uid('mov'), tipo_mov:'venta_app', producto_id:pid, repartidor_id:repartidorActual.id, llenas:-c, vacias:vr, defectuosas:df, referencia_id:ventaId, fecha: new Date().toISOString() });
+        const resultado=await pgPost('ventas',{ id: ventaId, origen:'app', tipo_cliente: tc, tipo_venta:m, repartidor_id:repartidorActual.id, cliente_id:cid, producto_id:pid, cantidad_llenas:c, cantidad_vacias:vr, cantidad_defectuosas:df, total:t, metodo_pago:mp, estado:ev, fecha: new Date().toISOString() });
+        if(!resultado||resultado.ok!==true) throw new Error(resultado?.error||'No se pudo registrar la venta ni descontar el stock de la camioneta.');
         hablar(ev==='Pendiente'?"Fiada registrada":"Venta registrada");
         document.getElementById('modalConfirmVenta').style.display='none'; document.getElementById('ventaCantidad').value=1; document.getElementById('ventaTotalPantalla').textContent="$0"; document.getElementById('inputClienteNombre').value=''; document.getElementById('inputClienteId').value=''; document.getElementById('ventaTipoCliente').value=''; document.getElementById('ventaModalidad').value='efectivo'; actualizarGarrafas(); cargarStockCamionetaUI(); mostrarToast('¡Venta registrada!');
     }catch(e){ mostrarToast('Error: '+e.message,'error'); } finally{ b.textContent='Sí, Cobrar'; b.disabled=false; }
