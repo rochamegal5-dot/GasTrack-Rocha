@@ -760,26 +760,29 @@ function calcularPrecioVenta(){
   const esOtro=opt?.dataset?.categoria==='otro';
   let sub=0; if(!esOtro && m==='cambio_falla') sub=0; else sub=pb*c;
   let fl=0; if(!esOtro && (tc==='particular'||tc==='particular_mides')&&m!=='cambio_falla') fl=fleteConfigurado;
-  let rc=0; if(mp==='tarjeta_credito'&&(!esOtro && m==='cambio_falla')) rc=0; else if(mp==='tarjeta_credito') rc=RECARGO_TARJETA_CREDITO*c;
+  let rc=0; if(mp==='tarjeta_credito' && !(!esOtro && m==='cambio_falla')) rc=RECARGO_TARJETA_CREDITO*c;
   document.getElementById('ventaTotalOculto').value=sub+fl+rc;
-  document.getElementById('ventaTotalPantalla').textContent="$"+(sub+fl+rc).toLocaleString('es-UY');
-  const tf=document.getElementById('textoFleteEnTotal'); if(tf) tf.textContent = esOtro?'Producto Otros - sin flete':(fl>0 ? ('Incluye flete 
+  document.getElementById('ventaTotalPantalla').textContent=String.fromCharCode(36)+(sub+fl+rc).toLocaleString('es-UY');
+  const tf=document.getElementById('textoFleteEnTotal');
+  if(tf) tf.textContent=esOtro?'Producto Otros - sin flete':(fl>0?('Incluye flete '+String.fromCharCode(36)+fl.toLocaleString('es-UY')):(tc.startsWith('comercio')?'Comercio - Sin flete':''));
+}
 function arreglarCantidad(){ const i=document.getElementById('ventaCantidad'); if(!i.value||parseInt(i.value)<1) i.value=1; calcularPrecioVenta(); }
 
 function preValidarVenta(){
-    if(!document.getElementById('ventaTipoCliente').value){ mostrarToast('Seleccioná cliente','error'); return; }
-    if(!document.getElementById('ventaTipoGarrafa').value){ mostrarToast('Seleccioná producto','error'); return; }
-    // REGLA COMERCIO: el punto tiene que estar marcado como Comercio
-    const tc=document.getElementById('ventaTipoCliente').value;
-    if(tc.startsWith('comercio')){
-      const cid=document.getElementById('inputClienteId').value;
-      const punto=clientesCache.find(x=>String(x.id)===String(cid));
-      const esComercio = punto && String(punto.tipo||punto.categoria||'').toLowerCase().includes('comercio');
-      if(!cid || !esComercio){ mostrarToast('Este punto NO está marcado como Comercio. Solo podés vender como Particular','error'); return; }
-    }
-    const ps=document.getElementById('ventaTipoGarrafa'), opt=ps.options[ps.selectedIndex], pn=opt.text.split(' - ')[0], mt=document.getElementById('ventaModalidad').options[document.getElementById('ventaModalidad').selectedIndex].text, md=opt.dataset.categoria==='otro'?'Venta de producto (Otros)':document.getElementById('ventaModoVenta').options[document.getElementById('ventaModoVenta').selectedIndex].text, t=parseFloat(document.getElementById('ventaTotalOculto').value)||0;
-    document.getElementById('detalleConfirmVenta').innerHTML='<p><b>Producto:</b> '+pn+' (x'+document.getElementById('ventaCantidad').value+')</p><p><b>Modo:</b> '+md+'</p><p><b>Pago:</b> '+mt+'</p><p class="text-xl font-black text-green-700 mt-2">TOTAL: 
-    document.getElementById('modalConfirmVenta').style.display='flex';
+  if(!document.getElementById('ventaTipoCliente').value){mostrarToast('Seleccioná cliente','error');return;}
+  if(!document.getElementById('ventaTipoGarrafa').value){mostrarToast('Seleccioná producto','error');return;}
+  const tc=document.getElementById('ventaTipoCliente').value;
+  if(tc.startsWith('comercio')){
+    const cid=document.getElementById('inputClienteId').value;
+    const punto=clientesCache.find(x=>String(x.id)===String(cid));
+    const esComercio=punto && String(punto.tipo||punto.categoria||'').toLowerCase().includes('comercio');
+    if(!cid||!esComercio){mostrarToast('Este punto NO está marcado como Comercio. Solo podés venderlo como Particular','error');return;}
+  }
+  const ps=document.getElementById('ventaTipoGarrafa'), opt=ps.options[ps.selectedIndex], pn=opt.text.split(' - ')[0], mt=document.getElementById('ventaModalidad').options[document.getElementById('ventaModalidad').selectedIndex].text;
+  const md=opt.dataset.categoria==='otro'?'Venta de producto (Otros)':document.getElementById('ventaModoVenta').options[document.getElementById('ventaModoVenta').selectedIndex].text;
+  const t=parseFloat(document.getElementById('ventaTotalOculto').value)||0;
+  document.getElementById('detalleConfirmVenta').innerHTML='<p><b>Producto:</b> '+pn+' (x'+document.getElementById('ventaCantidad').value+')</p><p><b>Modo:</b> '+md+'</p><p><b>Pago:</b> '+mt+'</p><p class="text-xl font-black text-green-700 mt-2">TOTAL: '+String.fromCharCode(36)+t.toLocaleString('es-UY')+'</p>';
+  document.getElementById('modalConfirmVenta').style.display='flex';
 }
 function cancelarVentaModal(){ document.getElementById('modalConfirmVenta').style.display='none'; hablar("Cancelada"); }
 
@@ -844,11 +847,17 @@ async function mostrarPantallaCierre(){
         let te=0,tt=0,tc=0,td=0,tl=0,tf=0,tg=0,tca=0;
         let detalleHtml='';
         productosCamioneta.forEach(p=>{
-          const deEste=v.filter(x=>String(x.producto_id)===String(p.id));
-          if(!deEste.length) return;
-          let cant=0, monto=0;
-          deEste.forEach(x=>{ cant+=parseInt(x.cantidad_llenas)||0; monto+=num(x.total); });
-          detalleHtml+='<div class="flex justify-between"><span>'+p.nombre+':</span><span>'+cant+' un - 
+          const deEste=v.filter(x=>String(x.producto_id)===String(p.id)&&x.tipo_venta!=='venta_otro');
+          if(!deEste.length)return;
+          let cant=0,monto=0;deEste.forEach(x=>{cant+=parseInt(x.cantidad_llenas)||0;monto+=num(x.total);});
+          detalleHtml+='<div class="flex justify-between"><span>'+p.nombre+':</span><span>'+cant+' un - '+String.fromCharCode(36)+monto.toLocaleString('es-UY')+'</span></div>';
+        });
+        productosOtrosCamioneta.forEach(p=>{
+          const deEste=v.filter(x=>String(x.producto_id)===String(p.id)&&x.tipo_venta==='venta_otro');
+          if(!deEste.length)return;
+          let cant=0,monto=0;deEste.forEach(x=>{cant+=parseInt(x.cantidad)||0;monto+=num(x.total);});
+          detalleHtml+='<div class="flex justify-between"><span>'+p.nombre+' (Otros):</span><span>'+cant+' un - '+String.fromCharCode(36)+monto.toLocaleString('es-UY')+'</span></div>';
+        });
         v.forEach(x=>{
           tg+=num(x.total);
           tca+=parseInt(x.cantidad_defectuosas)||0;
