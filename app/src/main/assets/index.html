@@ -386,6 +386,8 @@ function iniciarSesion(){
   document.getElementById('pantallaInicioJornada').style.display='flex';
   document.getElementById('nombreRepartidorTop').textContent=repartidorActual.nombre;
   document.getElementById('fechaHoy').textContent=new Date().toLocaleDateString('es-UY',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+  try{ if(window.AndroidGPS) window.AndroidGPS.startGPS(String(repartidorActual.id)); }catch(e){}
+  iniciarSeguimientoGPS();
   cargarDatosJornada();
 }
 
@@ -396,6 +398,8 @@ function verificarSesionPrevia(){
   if(rId&&rN){
     repartidorActual.id=rId; repartidorActual.nombre=rN;
     document.getElementById('nombreRepartidorTop').textContent=rN;
+    try{ if(window.AndroidGPS) window.AndroidGPS.startGPS(String(repartidorActual.id)); }catch(e){}
+    iniciarSeguimientoGPS();
     if(jA==='true'){
       // Ya tenía jornada abierta -> va directo a Ventas
       document.getElementById('pantallaLogin').style.display='none';
@@ -880,8 +884,8 @@ try{
     localStorage.removeItem('vuelto_inicio');
     localStorage.removeItem('entregado_parcial');
     window._detalleCierreActual = null;
-    detenerSeguimientoGPS();
-    try{ if(window.AndroidGPS) window.AndroidGPS.stopGPS(); }catch(e){}
+    // El GPS sigue activo aunque la jornada comercial haya terminado.
+    // Solo se detiene desde el control explícito de la notificación Android.
     hablar("Jornada finalizada.");
     document.getElementById('moduloCierre').style.display='none';
     document.getElementById('pantallaTrabajo').style.display='none';
