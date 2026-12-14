@@ -898,18 +898,44 @@ async function registrarEncontrado(){
 // Todo lo de abajo queda TAL CUAL como lo tenés
 function calcularDistancia(lat1, lon1, lat2, lon2){ const R=6371e3, p1=lat1*Math.PI/180, p2=lat2*Math.PI/180, dp=(lat2-lat1)*Math.PI/180, dl=(lon2-lon1)*Math.PI/180; const a=Math.sin(dp/2)*Math.sin(dp/2)+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)*Math.sin(dl/2); return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a)); }
 async function cargarPuntosRutaApp(){ try{ const data=await pgGet('puntos_ruta'); if(data) puntosRutaCache=data; }catch(e){ console.error(e); } }
+async function actualizarGPSDesdeAndroid(){
+    try{
+        const registros=await pgGet('gps_locations');
+        const propio=registros
+          .filter(x=>String(x.repartidor_id||x.device_id||'')===String(repartidorActual.id))
+          .sort((a,b)=>Date.parse(b.created_at||b.fecha||0)-Date.parse(a.created_at||a.fecha||0));
+        const dato=propio[0];
+        if(!dato) return;
+        const lat=num(dato.lat??dato.latitude), lng=num(dato.lng??dato.longitude);
+        const fecha=Date.parse(dato.created_at||dato.fecha||'');
+        if(!Number.isFinite(lat)||!Number.isFinite(lng)||(!lat&&!lng)||!Number.isFinite(fecha)) return;
+        // Solo usar posiciones recientes enviadas por LocationTrackingService (Android).
+        if(Date.now()-fecha>90000) return;
+        const speed=num(dato.velocidad??dato.speed);
+        lastGpsPosition={lat,lng,updatedAt:Date.now()};
+        if(speed>0.5) lastMovementTime=Date.now();
+        if(speed>1){
+          for(const pt of puntosRutaCache){
+            if(!puntosAlertadosHoy.has(pt.id)){
+              const dist=calcularDistancia(lat,lng,num(pt.latitud),num(pt.longitud));
+              if(dist<=10){
+                mostrarToast('📍 ¡No te olvides de parar y vender en '+pt.nombre+'!', 'info');
+                hablar("Atención, punto de venta cercano");
+                puntosAlertadosHoy.add(pt.id);
+              }
+            }
+          }
+        }
+    }catch(e){ console.error('No se pudo leer la última posición GPS de Android:',e); }
+}
 function iniciarSeguimientoGPS(){
-    if(!navigator.geolocation) return; if(gpsWatchId!==null) return;
-    lastMovementTime=Date.now(); cargarPuntosRutaApp();
+    if(gpsWatchId!==null) return;
+    lastMovementTime=Date.now();
+    cargarPuntosRutaApp();
+    actualizarGPSDesdeAndroid();
+    // El navegador SOLO consulta la última posición; Android es el único emisor GPS.
+    gpsWatchId=setInterval(actualizarGPSDesdeAndroid,10000);
     if(!stopCheckInterval) stopCheckInterval=setInterval(verificarParadaGPS,15000);
-    gpsWatchId=navigator.geolocation.watchPosition(async(pos)=>{
-        const lat=pos.coords.latitude, lng=pos.coords.longitude, speed=pos.coords.speed||0;
-        if(!lastGpsPosition) lastGpsPosition={}; lastGpsPosition.lat=lat; lastGpsPosition.lng=lng;
-        const now=Date.now();
-        if(!lastGpsPosition.lastSent||(now-lastGpsPosition.lastSent)>15000){ try{ await pgPost('gps_locations',{ id: uid('gps'), repartidor_id:repartidorActual.id, lat:lat, lng:lng, latitud:lat, longitud:lng, velocidad:speed, fecha: new Date().toISOString() }); lastGpsPosition.lastSent=now; }catch(e){} }
-        if(speed>1){ for(const pt of puntosRutaCache){ if(!puntosAlertadosHoy.has(pt.id)){ const dist=calcularDistancia(lat,lng,num(pt.latitud),num(pt.longitud)); if(dist<=10){ mostrarToast('📍 ¡No te olvides de parar y vender en '+pt.nombre+'!', 'info'); hablar("Atención, punto de venta cercano"); puntosAlertadosHoy.add(pt.id); } } } }
-        if(speed>0.5){ lastMovementTime=Date.now(); }
-    },(err)=>console.error("GPS Err:",err.message),{enableHighAccuracy:true,maximumAge:10000,timeout:15000});
 }
 function verificarParadaGPS(){
     if(!lastGpsPosition||!lastGpsPosition.lat) return;
@@ -926,7 +952,7 @@ async function respuestaGPSNo(){
     else if(lastGpsPosition){ try{ await pgPost('puntos_ruta',{ id: uid('pr'), nombre:"🛑 Parada sin venta (Ruta)", latitud:lastGpsPosition.lat, longitud:lastGpsPosition.lng, tipo:'parada_sin_venta', fecha: new Date().toISOString() }); }catch(e){} }
     mostrarToast("Parada registrada. No se volverá a preguntar.", "info");
 }
-function detenerSeguimientoGPS(){ if(gpsWatchId!==null){ navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId=null; } if(stopCheckInterval!==null){ clearInterval(stopCheckInterval); stopCheckInterval=null; } lastGpsPosition=null; puntosAlertadosHoy.clear(); puntosPreguntadosHoy.clear(); }
+function detenerSeguimientoGPS(){ if(gpsWatchId!==null){ clearInterval(gpsWatchId); gpsWatchId=null; } if(stopCheckInterval!==null){ clearInterval(stopCheckInterval); stopCheckInterval=null; } lastGpsPosition=null; puntosAlertadosHoy.clear(); puntosPreguntadosHoy.clear(); }
     </script>
 </body>
 </html>
