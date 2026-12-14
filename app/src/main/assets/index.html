@@ -755,6 +755,7 @@ function actualizarGarrafas(){
   document.getElementById('inputClienteNombre').value='';
   document.getElementById('seccionClienteComercio').style.display=(t==='comercio'||t==='comercio_especial'||t==='comercio_mides')?'block':'none';
   document.getElementById('seccionFlete').style.display=(document.getElementById('ventaCategoriaProducto')?.value!=='otro' && (t==='particular'||t==='particular_mides'))?'block':'none';
+  actualizarTextoFlete();
   const av=document.getElementById('avisoBloqueoComercio'); if(av) av.style.display='none';
   document.getElementById('alertaGeocerca').style.display='none';
   calcularPrecioVenta();
