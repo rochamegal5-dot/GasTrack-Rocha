@@ -545,6 +545,7 @@ async function registrarInicioJornada(){
     if(!km||parseInt(km)<=0){ mostrarToast('Ingresá KM','error'); return; }
     localStorage.setItem('km_inicio',km); localStorage.setItem('vuelto_inicio',v); localStorage.setItem('entregado_parcial','0');
     try{
+        if(productosCamioneta.length!==3) throw new Error('El catálogo debe tener exactamente una garrafa de 11, una de 13 y un tubo de 45 kg.');
         let sd=await pgGet('deposito');
         
         
@@ -568,6 +569,7 @@ function buscarStock(p){
         let totalCargado=0;
         for(const p of productosCamioneta){
           const cant=parseInt(document.getElementById('stockInicial_'+p.id).value)||0;
+          if(!Number.isInteger(cant)||cant<0) throw new Error('Las cantidades de carga deben ser enteros no negativos.');
           totalCargado += cant;
           const disp=buscarStock(p);  
           if(cant>disp){ mostrarToast('Sin stock '+p.nombre+' (hay '+disp+')','error'); valid=false; break; }
@@ -646,12 +648,16 @@ function cerrarRecarga(){ document.getElementById('seccionRecarga').style.displa
 
 async function registrarRecarga(){
     try{
-        let sd=await pgGet('deposito');
+        const [sd,stockCamionetas]=await Promise.all([pgGet('deposito'),pgGet('stock_camioneta')]);
         let movs=[], valid=true;
         for(const p of productosCamioneta){
           const v=parseInt(document.getElementById('recVac_'+p.id).value)||0, df=parseInt(document.getElementById('recDef_'+p.id)?.value||0), l=parseInt(document.getElementById('recLlen_'+p.id).value)||0;
-            if(l>0){ const fila=sd.find(s=>String(s.producto_id)===String(p.id) || String(s.nombre||'').toLowerCase()===String(p.nombre||'').toLowerCase()); const d=parseInt(fila?.llenas||0); if(l>d){ mostrarToast('Sin depósito '+p.nombre,'error'); valid=false; break; } }
-           
+            if([v,df,l].some(n=>!Number.isInteger(n)||n<0)){ mostrarToast('Las cantidades deben ser enteros no negativos','error'); valid=false; break; }
+            const fila=sd.find(s=>String(s.producto_id)===String(p.id));
+            const disp=parseInt(fila?.llenas||0);
+            const camion=stockCamionetas.find(s=>String(s.producto_id)===String(p.id)&&String(s.repartidor_id)===String(repartidorActual.id));
+            if(l>disp){ mostrarToast('Sin depósito '+p.nombre+' (hay '+disp+')','error'); valid=false; break; }
+            if(v>(parseInt(camion?.vacias)||0)||df>(parseInt(camion?.defectuosas)||0)){ mostrarToast('La cantidad de vacías o envases para cambio supera el stock de la camioneta de '+p.nombre,'error'); valid=false; break; }
           if(v>0||l>0||df>0) movs.push({pid:p.id,v,l,df});
         }
         if(!valid) return;
@@ -739,6 +745,7 @@ async function registrarVenta(){
     const b=document.getElementById('btnConfirmarFinal'); b.textContent='Procesando...'; b.disabled=true;
     try{
         const pid=document.getElementById('ventaTipoGarrafa').value, c=parseInt(document.getElementById('ventaCantidad').value)||0, m=document.getElementById('ventaModoVenta').value, t=parseFloat(document.getElementById('ventaTotalOculto').value)||0, mp=document.getElementById('ventaModalidad').value, cid=document.getElementById('inputClienteId').value||null, tc=document.getElementById('ventaTipoCliente').value;
+        if(!pid||c<1||(!Number.isFinite(t))||(m!=='cambio_falla'&&t<=0)) throw new Error('Seleccioná un producto, cantidad válida y precio configurado.');
         const allSc=await pgGet('stock_camioneta'); const sc=allSc.find(x=>String(x.repartidor_id)===String(repartidorActual.id)&&String(x.producto_id)===String(pid));
         if(c>(sc?parseInt(sc.llenas)||0:0)){ mostrarToast('Stock insuficiente','error'); return; }
         let vr=(m==='intercambio')?c:0, df=(m==='cambio_falla')?c:0, ev=(mp==='fiado')?'Pendiente':'Cobrado';
