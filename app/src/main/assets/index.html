@@ -571,12 +571,29 @@ function buscarStock(p){
           if(k===45) s45=cant;
         }
         if(!valid) return;
-        if(totalCargado===0){ mostrarToast('Cargá al menos 1 garrafa','error'); return; }
+        const stockOtrosDep=await pgGet('stock_otros_deposito');
+        const movsOtros=[];
+        for(const p of productosOtrosCamioneta){
+          const cant=Math.max(0,parseInt(document.getElementById('otroInicial_'+p.id)?.value)||0);
+          const fila=stockOtrosDep.find(x=>String(x.producto_id)===String(p.id));
+          const disponible=parseInt(fila?.cantidad)||0;
+          if(cant>disponible){ mostrarToast('Stock insuficiente de '+p.nombre+' (hay '+disponible+')','error'); return; }
+          if(cant>0) movsOtros.push({producto_id:p.id,cantidad:cant});
+        }
+        if(totalCargado===0 && movsOtros.length===0){ mostrarToast('Cargá al menos un producto para iniciar la jornada','error'); return; }
         await pgPost('jornadas',{ id: uid('jor'), repartidor_id: repartidorActual.id, fecha: hoyUY(), km_inicio: parseInt(km), stock_11_inicial: s11, stock_13_inicial: s13, stock_45_inicial: s45, cambio_inicial: num(v), estado:'abierta' });
         for(const m of movs){
             await ajustarStockDeposito(m.producto_id,-m.cantidad,0);
             await ajustarStockCamioneta(m.producto_id,m.cantidad,0,0);
             await pgPost('movimientos_stock',{ id: uid('mov'), tipo_mov:'carga_camioneta', producto_id:m.producto_id, repartidor_id:repartidorActual.id, llenas:m.cantidad, vacias:0, defectuosas:0, observaciones:'Carga inicial', fecha: new Date().toISOString() });
+        }
+        for(const m of movsOtros){
+          const dep=stockOtrosDep.find(x=>String(x.producto_id)===String(m.producto_id));
+          await pgPost('stock_otros_deposito',{producto_id:m.producto_id,cantidad:Math.max(0,(parseInt(dep?.cantidad)||0)-m.cantidad)});
+          const camion=await pgGet('stock_otros_repartidor');
+          const fila=camion.find(x=>String(x.repartidor_id)===String(repartidorActual.id)&&String(x.producto_id)===String(m.producto_id));
+          await pgPost('stock_otros_repartidor',{id:fila?.id||crypto.randomUUID(),repartidor_id:repartidorActual.id,producto_id:m.producto_id,cantidad:(parseInt(fila?.cantidad)||0)+m.cantidad});
+          await pgPost('movimientos_stock_otros',{id:uid('mso'),tipo_mov:'carga_camioneta',producto_id:m.producto_id,repartidor_id:repartidorActual.id,cantidad:m.cantidad,observaciones:'Carga inicial de jornada',fecha:new Date().toISOString()});
         }
         hablar("Jornada iniciada."); localStorage.setItem('jornada_activa','true');
         try{ if(window.AndroidGPS) window.AndroidGPS.startGPS(String(repartidorActual.id)); }catch(e){}
