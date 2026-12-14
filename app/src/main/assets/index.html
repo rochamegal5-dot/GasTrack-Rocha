@@ -938,7 +938,7 @@ function iniciarSeguimientoGPS(){
     if(!stopCheckInterval) stopCheckInterval=setInterval(verificarParadaGPS,15000);
 }
 function verificarParadaGPS(){
-    if(!lastGpsPosition||!lastGpsPosition.lat) return;
+    if(!lastGpsPosition||!lastGpsPosition.lat||!lastGpsPosition.updatedAt||Date.now()-lastGpsPosition.updatedAt>90000) return;
     const timeStopped=Date.now()-lastMovementTime;
     let puntoCercano=null;
     for(const pt of puntosRutaCache){ const dist=calcularDistancia(lastGpsPosition.lat,lastGpsPosition.lng,num(pt.latitud),num(pt.longitud)); if(dist<=10){ puntoCercano=pt; break; } }
