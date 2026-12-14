@@ -131,6 +131,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun getLastLocation(): String {
+            val prefs = getSharedPreferences("gastrack_prefs", MODE_PRIVATE)
+            val lat = prefs.getString("last_lat", null) ?: return ""
+            val lng = prefs.getString("last_lng", null) ?: return ""
+            val timestamp = prefs.getLong("last_location_time", 0L)
+            val accuracy = prefs.getFloat("last_location_accuracy", 999f)
+            return org.json.JSONObject().put("lat", lat.toDoubleOrNull())
+                .put("lng", lng.toDoubleOrNull()).put("timestamp", timestamp)
+                .put("accuracy", accuracy).toString()
+        }
+
+        @JavascriptInterface
         fun getRepartidor(): String {
             return getSharedPreferences("gastrack_prefs", MODE_PRIVATE).getString("repartidor_id", "7") ?: "7"
         }
