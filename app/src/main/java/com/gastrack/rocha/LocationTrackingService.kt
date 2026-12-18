@@ -54,7 +54,7 @@ class LocationTrackingService : Service() {
         const val CHANNEL_ID = "gastrack_gps_channel"
         const val NOTIFICATION_ID = 1
         private const val TAG = "GasTrackService"
-        private const val API_URL = "https://megalweb.vercel.app/api/postgres?table=gps_locations"
+        private const val API_URL = "https://megalweb-git-feature-bridge-po-672ae3-rochamegal5-dots-projects.vercel.app/api/postgres?table=gps_locations"
     }
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
