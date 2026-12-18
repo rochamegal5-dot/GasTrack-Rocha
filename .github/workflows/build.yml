@@ -2,6 +2,8 @@ name: Build GasTrack APK
 on:
   push:
     branches: [ main, feature/gps-queue-idempotency-20261217 ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 jobs:
   build:
