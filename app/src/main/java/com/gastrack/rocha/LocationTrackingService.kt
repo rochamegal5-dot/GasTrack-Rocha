@@ -99,7 +99,7 @@ class LocationTrackingService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_START -> {
-                val requestedId = intent.getStringExtra(EXTRA_REPARTIDOR_ID)
+                val requestedId = intent?.getStringExtra(EXTRA_REPARTIDOR_ID)
                 repartidorId = requestedId?.takeIf { it.isNotBlank() }
                     ?: prefs.getString("repartidor_id", "7")
                     ?: "7"
