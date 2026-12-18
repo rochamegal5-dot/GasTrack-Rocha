@@ -92,33 +92,34 @@ class LocationTrackingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val prefs = getSharedPreferences("gastrack_prefs", Context.MODE_PRIVATE)
         when (intent?.action) {
-            ACTION_START -> {
-                // Viene de MainActivity como String
-                // DESPUÉS - BIEN
-val id = intent?.getStringExtra(EXTRA_REPARTIDOR_ID)
-if (!id.isNullOrEmpty()) {
-    repartidorId = id
-                
-               } else {
-                    // Si no vino, lo recupero de lo guardado (para BootReceiver)
-                    val prefs = getSharedPreferences("gastrack_prefs", Context.MODE_PRIVATE)
-                    repartidorId = prefs.getString("repartidor_id", "7") ?: "7"
-                }
-                // Guardo siempre para que BootReceiver pueda retomar
-                getSharedPreferences("gastrack_prefs", Context.MODE_PRIVATE)
-                    .edit()
-                    .putString("repartidor_id", repartidorId)
-                    .putBoolean("was_running", true)
-                    .apply()
-
-                startTracking()
-                iniciarEnvioPendiente()
-            }
             ACTION_STOP -> {
                 stopTracking()
+                return START_NOT_STICKY
             }
+            ACTION_START -> {
+                val requestedId = intent.getStringExtra(EXTRA_REPARTIDOR_ID)
+                repartidorId = requestedId?.takeIf { it.isNotBlank() }
+                    ?: prefs.getString("repartidor_id", "7")
+                    ?: "7"
+            }
+            null -> {
+                // Android puede recrear un servicio START_STICKY con intent nulo.
+                // Solo se retoma si el usuario lo había dejado activo.
+                if (!prefs.getBoolean("was_running", false)) return START_NOT_STICKY
+                repartidorId = prefs.getString("repartidor_id", "7") ?: "7"
+            }
+            else -> return START_NOT_STICKY
         }
+
+        prefs.edit()
+            .putString("repartidor_id", repartidorId)
+            .putBoolean("was_running", true)
+            .apply()
+
+        startTracking()
+        iniciarEnvioPendiente()
         return START_STICKY
     }
 
