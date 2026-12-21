@@ -179,7 +179,9 @@ if (!id.isNullOrEmpty()) {
             precision_gps = location.accuracy,
             fecha_local = fechaLocal,
             hoy = fechaLocal,
-            timestamp = fechaLocal
+            // Enviar fecha y hora completas; solo la fecha hacía que el servidor
+            // registrara todas las posiciones a medianoche.
+            timestamp = fechaHoraUY()
         )
 
         // Actualizar notificación con velocidad
@@ -251,6 +253,12 @@ if (!id.isNullOrEmpty()) {
 
     private fun fechaHoyUY(): String {
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        sdf.timeZone = TimeZone.getTimeZone("America/Montevideo")
+        return sdf.format(Date())
+    }
+
+    private fun fechaHoraUY(): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US)
         sdf.timeZone = TimeZone.getTimeZone("America/Montevideo")
         return sdf.format(Date())
     }
