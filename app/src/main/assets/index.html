@@ -472,7 +472,7 @@ function esProductoInicio(p){
   return [11,13,45].includes(kilosDe(p));
 }
 
-// Devuelve exactamente 3, en orden 11, 13, 45. Si hay duplicados por Mides/Comercio, se queda con el primero.
+// 11 y 13 kg son los productos habituales obligatorios. El tubo de 45 kg es opcional.
 function filtrarProductosInicio(all){
   const porKilo = new Map();
   all.filter(p => esProductoInicio(p)).forEach(p => {
@@ -480,7 +480,7 @@ function filtrarProductosInicio(all){
     if(!porKilo.has(k)) porKilo.set(k, p);
   });
   const lista = [11,13,45].map(k => porKilo.get(k)).filter(Boolean);
-  console.log('PRODUCTOS INICIO:', lista.map(x => x.nombre + ' -> ' + kilosDe(x) + 'kg'));
+  console.log('PRODUCTOS INICIO (45 kg opcional):', lista.map(x => x.nombre + ' -> ' + kilosDe(x) + 'kg'));
   return lista;
 }
 
@@ -492,8 +492,10 @@ function filtrarProductosInicio(all){
     const all=await pgGet('productos');
     console.log('TOTAL PRODUCTOS:', all.length, all.map(p=>p.nombre));
     productosCamioneta = filtrarProductosInicio(all);
-    if(productosCamioneta.length < 3){
-      mostrarToast('Faltan productos: hay ' + productosCamioneta.length + ' de 3','error');
+    const tiene11 = productosCamioneta.some(p => kilosDe(p) === 11);
+    const tiene13 = productosCamioneta.some(p => kilosDe(p) === 13);
+    if(!tiene11 || !tiene13){
+      mostrarToast('Faltan los productos obligatorios de 11 kg o 13 kg. El tubo de 45 kg es opcional.','error');
     }
     productosCamioneta.forEach(p=>{
       const d=document.createElement('div');
@@ -517,7 +519,9 @@ async function registrarInicioJornada(){
     if(!km||parseInt(km)<=0){ mostrarToast('Ingresá KM','error'); return; }
     localStorage.setItem('km_inicio',km); localStorage.setItem('vuelto_inicio',v); localStorage.setItem('entregado_parcial','0');
     try{
-        if(productosCamioneta.length!==3) throw new Error('El catálogo debe tener exactamente una garrafa de 11, una de 13 y un tubo de 45 kg.');
+        if(!productosCamioneta.some(p => kilosDe(p) === 11) || !productosCamioneta.some(p => kilosDe(p) === 13)) {
+          throw new Error('Se necesitan los productos de 11 kg y 13 kg. El tubo de 45 kg es opcional.');
+        }
         let sd=await pgGet('deposito');
         
         
