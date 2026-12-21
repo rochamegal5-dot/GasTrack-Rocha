@@ -152,6 +152,7 @@ if (!id.isNullOrEmpty()) {
         // Filtro: si la precisión es mala, no mandar basura a la web
         if (location.accuracy > 30) {
             Log.d(TAG, "Descartada por precisión: ${location.accuracy}")
+            actualizarEstadoGps("Buscando mejor señal GPS (precisión ${location.accuracy.toInt()} m)")
             return
         }
 
@@ -197,7 +198,17 @@ if (!id.isNullOrEmpty()) {
             Log.e(TAG, "WakeLock error", e)
         }
 
+        actualizarEstadoGps("GPS encontrado; enviando ubicación al servidor…")
         enviarAlServidor(ubicacion)
+    }
+
+    private fun actualizarEstadoGps(texto: String) {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIFICATION_ID, crearNotificacion("${texto} - Repartidor $repartidorId"))
+        } catch (e: Exception) {
+            Log.e(TAG, "No se pudo actualizar el estado GPS", e)
+        }
     }
 
     private fun enviarAlServidor(ubicacion: UbicacionInsert) {
@@ -211,14 +222,21 @@ if (!id.isNullOrEmpty()) {
                     .build()
 
                 client.newCall(request).execute().use { response ->
+                    val respuesta = response.body?.string().orEmpty()
                     if (!response.isSuccessful) {
-                        Log.e(TAG, "Error POST gps: ${response.code} ${response.body?.string()}")
+                        Log.e(TAG, "Error POST gps: ${response.code} $respuesta")
+                        actualizarEstadoGps("Error del servidor HTTP ${response.code}")
+                    } else if (respuesta.contains("\"ok\":true")) {
+                        Log.d(TAG, "GPS confirmado por servidor: ${ubicacion.lat}, ${ubicacion.lng}")
+                        actualizarEstadoGps("Ubicación recibida por Megal - ${ubicacion.lat}, ${ubicacion.lng}")
                     } else {
-                        Log.d(TAG, "GPS enviado: ${ubicacion.lat}, ${ubicacion.lng} vel=${ubicacion.velocidad}")
+                        Log.e(TAG, "Respuesta inesperada del servidor: $respuesta")
+                        actualizarEstadoGps("El servidor respondió, pero no confirmó el GPS")
                     }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error enviando GPS", e)
+                actualizarEstadoGps("Sin conexión con Megal: ${e.localizedMessage ?: "error de red"}")
             }
         }
     }
