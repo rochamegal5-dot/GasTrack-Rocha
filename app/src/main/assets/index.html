@@ -132,8 +132,8 @@
             class="block w-full px-4 py-3 border-2 rounded-lg text-xl text-center font-black mb-4"
             style="background:#ffffff !important; color:#000000 !important; border-color:#d1d5db;">
 
-        <p class="font-bold mb-2" style="color:#1f2937;">Stock en Camioneta (Llenas):</p>
-        <p class="text-xs mb-2" style="color:#6b7280;">Cuántas garrafas llenas salís a repartir</p>
+        <p class="font-bold mb-2" style="color:#1f2937;">Stock que cargás en la camioneta:</p>
+        <p class="text-xs mb-2" style="color:#6b7280;">Ingresá las cantidades reales. Podés dejar cualquier producto en 0.</p>
         <div id="contenedorStockInicial" class="grid grid-cols-3 gap-2 mb-4"></div>
 
         <button onclick="registrarInicioJornada()" class="w-full py-4 rounded-xl font-black text-xl cursor-pointer btn-action" style="background:#374151; color:#ffffff;">EMPEZAR EL DIA →</button>
@@ -486,15 +486,16 @@ function esProductoInicio(p){
   return [11,13,45].includes(kilosDe(p));
 }
 
-// 11 y 13 kg son los productos habituales obligatorios. El tubo de 45 kg es opcional.
+// Los tres productos se muestran siempre. Ninguno tiene cantidad mínima obligatoria.
 function filtrarProductosInicio(all){
   const porKilo = new Map();
-  all.filter(p => esProductoInicio(p)).forEach(p => {
+  (Array.isArray(all) ? all : []).filter(p => esProductoInicio(p)).forEach(p => {
     const k = kilosDe(p);
     if(!porKilo.has(k)) porKilo.set(k, p);
   });
-  const lista = [11,13,45].map(k => porKilo.get(k)).filter(Boolean);
-  console.log('PRODUCTOS INICIO (45 kg opcional):', lista.map(x => x.nombre + ' -> ' + kilosDe(x) + 'kg'));
+  const nombres = {11:'Garrafa 11 kg',13:'Garrafa 13 kg',45:'Tubo 45 kg'};
+  const lista = [11,13,45].map(k => porKilo.get(k) || {id:k,nombre:nombres[k],kilos:k});
+  console.log('PRODUCTOS PARA CARGA (sin mínimos):', lista.map(x => x.nombre + ' -> ' + kilosDe(x) + 'kg'));
   return lista;
 }
 
@@ -506,17 +507,13 @@ function filtrarProductosInicio(all){
     const all=await pgGet('productos');
     console.log('TOTAL PRODUCTOS:', all.length, all.map(p=>p.nombre));
     productosCamioneta = filtrarProductosInicio(all);
-    const tiene11 = productosCamioneta.some(p => kilosDe(p) === 11);
-    const tiene13 = productosCamioneta.some(p => kilosDe(p) === 13);
-    if(!tiene11 || !tiene13){
-      mostrarToast('No se encontraron los productos de 11 kg y/o 13 kg en la lista. El tubo de 45 kg es opcional.','error');
-    }
     productosCamioneta.forEach(p=>{
       const d=document.createElement('div');
       d.className='p-2 rounded-lg text-center';
       d.style.background='#ffffff';
       const es45 = kilosDe(p) === 45;
-      d.innerHTML='<label class="block text-xs font-bold mb-1" style="color:#1f2937;">'+p.nombre+(es45?' <span style="color:#2563eb;">(OPCIONAL - SOLO SI FUE VENDIDO)</span>':'')+'</label><input type="number" id="stockInicial_'+p.id+'" min="0" value="0" inputmode="numeric" class="block w-full px-2 py-2 border-2 rounded-lg text-center font-black text-lg" style="background:#ffffff !important; color:#000000 !important; border-color:#d1d5db;">';
+      const nota = es45 ? ' <span style="color:#2563eb;">(SOLO SI FUE VENDIDO)</span>' : '';
+      d.innerHTML='<label class="block text-xs font-bold mb-1" style="color:#1f2937;">'+p.nombre+nota+'</label><input type="number" id="stockInicial_'+p.id+'" min="0" step="1" value="0" inputmode="numeric" placeholder="0" class="block w-full px-2 py-2 border-2 rounded-lg text-center font-black text-lg" style="background:#ffffff !important; color:#000000 !important; border-color:#d1d5db;">';
       c.appendChild(d);
     });
   }catch(e){
@@ -534,10 +531,8 @@ async function registrarInicioJornada(){
     if(!km||parseInt(km)<=0){ mostrarToast('Ingresá KM','error'); return; }
     localStorage.setItem('km_inicio',km); localStorage.setItem('vuelto_inicio',v); localStorage.setItem('entregado_parcial','0');
     try{
-        if(!productosCamioneta.some(p => kilosDe(p) === 11) || !productosCamioneta.some(p => kilosDe(p) === 13)) {
-          throw new Error('Se necesitan los productos de 11 kg y 13 kg. El tubo de 45 kg es opcional.');
-        }
-        let sd=await pgGet('deposito');
+        // Ningún producto es obligatorio: se puede iniciar con todos los campos en cero.
+        let sd=[];
         
         
          
@@ -557,21 +552,31 @@ function buscarStock(p){
 }
         let valid=true, movs=[];
         let s11=0, s13=0, s45=0;
-        let totalCargado=0;
         for(const p of productosCamioneta){
-          const cant=parseInt(document.getElementById('stockInicial_'+p.id).value)||0;
-          if(!Number.isInteger(cant)||cant<0) throw new Error('Las cantidades de carga deben ser enteros no negativos.');
-          totalCargado += cant;
-          const disp=buscarStock(p);  
-          if(cant>disp){ mostrarToast('Sin stock '+p.nombre+' (hay '+disp+')','error'); valid=false; break; }
+          const campo=document.getElementById('stockInicial_'+p.id);
+          const valor=campo ? campo.value.trim() : '0';
+          const cant=valor==='' ? 0 : Number(valor);
+          if(!Number.isInteger(cant)||cant<0) throw new Error('Ingresá cantidades enteras iguales o mayores a cero.');
           if(cant>0) movs.push({producto_id:p.id,cantidad:cant});
           const k = kilosDe(p);
           if(k===11) s11=cant;
           if(k===13) s13=cant;
           if(k===45) s45=cant;
         }
+        // Consultar depósito y validar únicamente los productos que se van a cargar.
+        if(movs.length>0){
+          sd=await pgGet('deposito');
+          for(const m of movs){
+            const p=productosCamioneta.find(x=>String(x.id)===String(m.producto_id));
+            const disp=buscarStock(p);
+            if(m.cantidad>disp){
+              mostrarToast('Sin stock '+p.nombre+' (hay '+disp+')','error');
+              valid=false;
+              break;
+            }
+          }
+        }
         if(!valid) return;
-        if(totalCargado===0){ mostrarToast('Cargá al menos 1 garrafa','error'); return; }
         for(const m of movs){
             await registrarTransferenciaCamioneta('carga_camioneta',m.producto_id,m.cantidad,0,0);
         }
