@@ -454,6 +454,10 @@ async function registrarTransferenciaCamioneta(tipo_mov, producto_id, llenas, va
 }
 
 function kilosDe(p){
+  // En esta base los IDs 11, 13 y 45 identifican esos productos.
+  // Priorizar el ID evita que desaparezcan si cambia el nombre o el campo de peso.
+  const idProducto = Number(p.id);
+  if([11,13,45].includes(idProducto)) return idProducto;
   // 1. Campos numéricos exactos: 11 tiene que ser 11, no "contiene 11"
   for(const c of [p.kilos, p.peso, p.peso_kg, p.capacidad]){
     const n = Number(c);
@@ -477,9 +481,8 @@ function kilosDe(p){
 }
 
 function esProductoInicio(p){
-  const n = String(p.nombre||'').toLowerCase();
-  const esGarrafaOTubo = n.includes('garrafa') || n.includes('tubo');
-  if(!esGarrafaOTubo) return false;
+  // Mostrar los productos 11, 13 y 45 aunque su nombre no contenga "garrafa" o "tubo".
+  // El tubo de 45 kg es opcional y solo se carga si fue vendido previamente.
   return [11,13,45].includes(kilosDe(p));
 }
 
@@ -506,13 +509,14 @@ function filtrarProductosInicio(all){
     const tiene11 = productosCamioneta.some(p => kilosDe(p) === 11);
     const tiene13 = productosCamioneta.some(p => kilosDe(p) === 13);
     if(!tiene11 || !tiene13){
-      mostrarToast('Faltan los productos obligatorios de 11 kg o 13 kg. El tubo de 45 kg es opcional.','error');
+      mostrarToast('No se encontraron los productos de 11 kg y/o 13 kg en la lista. El tubo de 45 kg es opcional.','error');
     }
     productosCamioneta.forEach(p=>{
       const d=document.createElement('div');
       d.className='p-2 rounded-lg text-center';
       d.style.background='#ffffff';
-      d.innerHTML='<label class="block text-xs font-bold mb-1" style="color:#1f2937;">'+p.nombre+'</label><input type="number" id="stockInicial_'+p.id+'" min="0" value="0" class="block w-full px-2 py-2 border-2 rounded-lg text-center font-black text-lg" style="background:#ffffff !important; color:#000000 !important; border-color:#d1d5db;">';
+      const es45 = kilosDe(p) === 45;
+      d.innerHTML='<label class="block text-xs font-bold mb-1" style="color:#1f2937;">'+p.nombre+(es45?' <span style="color:#2563eb;">(OPCIONAL - SOLO SI FUE VENDIDO)</span>':'')+'</label><input type="number" id="stockInicial_'+p.id+'" min="0" value="0" inputmode="numeric" class="block w-full px-2 py-2 border-2 rounded-lg text-center font-black text-lg" style="background:#ffffff !important; color:#000000 !important; border-color:#d1d5db;">';
       c.appendChild(d);
     });
   }catch(e){
