@@ -104,7 +104,7 @@
             <p class="text-sm mb-6" style="color:#6b7280;">Elegí repartidor para empezar</p>
 
             <label class="block text-left text-xs font-bold mb-1" style="color:#374151;">REPARTIDOR</label>
-            <select id="selectRepartidor" class="w-full px-4 py-4 border-2 rounded-xl text-lg font-bold text-center mb-4" style="background:#ffffff !important; color:#000000 !important; border-color:#d1d5db;">
+            <select id="selectRepartidor" onchange="iniciarGPSAlSeleccionar(this.value)" class="w-full px-4 py-4 border-2 rounded-xl text-lg font-bold text-center mb-4" style="background:#ffffff !important; color:#000000 !important; border-color:#d1d5db;">
                 <option value="">-- Elegí repartidor --</option>
                 <option value="7">Antonio</option>
                 <option value="8">Jose</option>
@@ -376,7 +376,18 @@ async function cargarRepartidoresLogin(){
   }
 }
 
-       // ============ LOGIN - ENTRAR SIN CLAVE ============
+       // El seguimiento comienza apenas se selecciona un repartidor, sin depender del stock ni de la jornada.
+function iniciarGPSAlSeleccionar(id){
+  if(!id) return;
+  try{
+    if(window.AndroidGPS) window.AndroidGPS.startGPS(String(id));
+    mostrarToast('Seguimiento GPS iniciado para el repartidor seleccionado.');
+  }catch(e){
+    mostrarToast('No se pudo iniciar el GPS: '+e.message,'error');
+  }
+}
+
+// ============ LOGIN - ENTRAR SIN CLAVE ============
 function iniciarSesion(){
   const s=document.getElementById('selectRepartidor');
   if(!s.value){
