@@ -748,7 +748,7 @@ function seleccionarCliente(){
 function calcularPrecioVenta(){
   const ps=document.getElementById('ventaTipoGarrafa'), pid=ps.value, c=parseInt(document.getElementById('ventaCantidad').value)||0, m=document.getElementById('ventaModoVenta').value, tc=document.getElementById('ventaTipoCliente').value, mp=document.getElementById('ventaModalidad').value;
   const optMides=document.querySelector('#ventaTipoCliente option[value="particular_mides"]');
-  if(optMides){optMides.disabled=String(pid)==='11';}
+  if(optMides){optMides.disabled=String(pid)==='11';optMides.hidden=String(pid)==='11';}
   const precio=obtenerPrecioVenta(pid,tc);
   const invalido11=String(pid)==='11'&&tc==='particular_mides';
   let sub=0; if(m!=='cambio_falla'&&!invalido11) sub=precio*c;
