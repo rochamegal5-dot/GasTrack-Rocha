@@ -459,7 +459,11 @@ function iniciarSesion(){
 // Si cerrás y abrís la app de nuevo, no te pide login de nuevo
 function verificarSesionPrevia(){
   const rId=localStorage.getItem('rep_id'), rN=localStorage.getItem('rep_nombre'), jA=localStorage.getItem('jornada_activa');
-  if(rId&&rN){
+  if(!deviceRepId || (rId && String(rId)!==deviceRepId)){
+    localStorage.removeItem('rep_id');localStorage.removeItem('rep_nombre');localStorage.removeItem('jornada_activa');
+    return;
+  }
+  if(rId&&rN&&String(rId)===deviceRepId){
     repartidorActual.id=rId; repartidorActual.nombre=rN;
     document.getElementById('nombreRepartidorTop').textContent=rN;
     try{ if(window.AndroidGPS) window.AndroidGPS.startGPS(String(repartidorActual.id)); }catch(e){}
