@@ -110,9 +110,15 @@
                 <option value="8">Jose</option>
             </select>
 
-            <button onclick="iniciarSesion()" class="w-full py-4 rounded-xl font-black text-xl cursor-pointer btn-action" style="background:#374151; color:#ffffff;">Ingresar →</button>
+            <div id="panelVincularCelular" class="mt-3 p-3 rounded-xl border" style="background:#eff6ff;border-color:#93c5fd;">
+                <p class="text-sm font-bold mb-2" style="color:#1e3a8a;">Vincular este celular (solo la primera vez)</p>
+                <input id="codigoVinculacion" type="text" maxlength="10" placeholder="Código de Megalweb" class="w-full px-3 py-3 border-2 rounded-lg text-center font-black tracking-widest mb-2" style="border-color:#93c5fd;">
+                <button onclick="vincularCelularGasTrack()" class="w-full py-3 rounded-lg font-bold" style="background:#2563eb;color:#fff;">Vincular celular</button>
+                <p id="estadoVinculacion" class="text-xs mt-2" style="color:#1e40af;">Solicitá el código desde Megalweb → Repartidores → Autorizar celular.</p>
+            </div>
+            <button onclick="iniciarSesion()" class="w-full py-4 rounded-xl font-black text-xl cursor-pointer btn-action mt-3" style="background:#374151; color:#ffffff;">Ingresar →</button>
 
-            <p class="text-xs mt-4" style="color:#9ca3af;">Sin contraseña. Solo elegís y entrás.</p>
+            <p class="text-xs mt-4" style="color:#9ca3af;">Después de vincularlo una vez, no necesitás ingresar códigos todos los días.</p>
         </div>
     </div>
 
@@ -298,6 +304,8 @@
         async function pg(table, metodo='GET', body=null, extra=''){
           let url = API + '?table=' + table + extra;
           let opt = { method: metodo, headers: { 'Content-Type': 'application/json' } };
+          const deviceToken = window.AndroidAuth ? window.AndroidAuth.getDeviceToken() : '';
+          if(deviceToken) opt.headers.Authorization = 'Bearer ' + deviceToken;
           if(body) opt.body = JSON.stringify(body);
           const r = await fetch(url, opt);
           const j = await r.json().catch(()=>({}));
@@ -322,6 +330,7 @@
         function nombreCliente(c){ if(!c) return 'Cliente'; const n=[c.nombre,c.apellido,c.nombre1,c.apellido1].filter(Boolean).join(' ').trim(); return n || c.direccion || 'Cliente'; }
 
         let repartidorActual = { id: '', nombre: '' };
+        let deviceRepId = '';
         let productosCamioneta = [];
         let clientesCache = [];
         let fleteConfigurado = 0;
@@ -343,9 +352,45 @@
        // Voz: "Jornada iniciada", "Venta registrada"
 function hablar(mensaje){ if('speechSynthesis' in window){ window.speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(mensaje); u.lang='es-UY'; window.speechSynthesis.speak(u); } }
 
-document.addEventListener('DOMContentLoaded', async()=>{ await cargarRepartidoresLogin(); await cargarFlete(); verificarSesionPrevia(); });
+document.addEventListener('DOMContentLoaded', async()=>{ await validarVinculacionDispositivo(); await cargarRepartidoresLogin(); await cargarFlete(); verificarSesionPrevia(); });
 
 async function cargarFlete(){ try{ const conf=await pgGet('configuraciones'); const f=conf.find(c=>c.clave==='flete_reparto'); if(f) fleteConfigurado=num(f.valor); document.getElementById('textoFleteAuto').textContent="$"+fleteConfigurado.toLocaleString('es-UY'); }catch(e){} }
+
+async function validarVinculacionDispositivo(){
+  const panel=document.getElementById('panelVincularCelular');
+  const estado=document.getElementById('estadoVinculacion');
+  const token=window.AndroidAuth?window.AndroidAuth.getDeviceToken():'';
+  if(!token){ if(panel) panel.style.display='block'; return false; }
+  try{
+    const r=await fetch('https://megalweb.vercel.app/api/gastrack/pairing/me',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+    const j=await r.json(); if(!r.ok||!j.ok) throw new Error(j.error||'Celular no autorizado');
+    deviceRepId=String(j.repartidor_id);
+    if(panel) panel.style.display='none';
+    return true;
+  }catch(e){
+    if(window.AndroidAuth) window.AndroidAuth.clearDeviceToken();
+    deviceRepId='';
+    if(panel) panel.style.display='block';
+    if(estado) estado.textContent='La autorización no está activa. Solicitá un nuevo código en Megalweb.';
+    return false;
+  }
+}
+async function vincularCelularGasTrack(){
+  const input=document.getElementById('codigoVinculacion'),estado=document.getElementById('estadoVinculacion');
+  const code=String(input?.value||'').trim().toUpperCase();
+  if(!/^[A-F0-9]{10}$/.test(code)){if(estado)estado.textContent='Ingresá el código de 10 caracteres que generó Megalweb.';return;}
+  try{
+    if(estado)estado.textContent='Vinculando...';
+    const r=await fetch('https://megalweb.vercel.app/api/gastrack/pairing/activate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,device_name:'Android GasTrack'})});
+    const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'No se pudo vincular');
+    if(!window.AndroidAuth||!window.AndroidAuth.saveDeviceToken(j.token))throw new Error('No se pudo guardar el token protegido en Android.');
+    await validarVinculacionDispositivo();
+    input.value='';
+    await cargarRepartidoresLogin();
+    if(estado)estado.textContent='Celular vinculado correctamente. Ya podés ingresar sin repetir el código.';
+    mostrarToast('Celular vinculado correctamente.');
+  }catch(e){if(estado)estado.textContent=e.message;mostrarToast(e.message,'error');}
+}
 
 // CORREGIDO: Antonio y Jose siempre están, aunque la base falle
 async function cargarRepartidoresLogin(){
@@ -358,7 +403,7 @@ async function cargarRepartidoresLogin(){
   try{
     const data=await pgGet('repartidores');
     // Si la base trae repartidores, los usamos. Si no, usamos los fijos.
-    const lista = (data && data.length > 0) ? data : fijos;
+    const lista = deviceRepId ? data.filter(x=>String(x.id)===deviceRepId) : ((data && data.length > 0) ? data : fijos);
     select.innerHTML='<option value="">-- Elegí repartidor --</option>';
     // Evita duplicados por si la base ya trae a Antonio y Jose
     const vistos = new Set();
@@ -370,7 +415,7 @@ async function cargarRepartidoresLogin(){
   }catch(e){
     // Si falla la base, igual dejamos Antonio y Jose
     select.innerHTML='<option value="">-- Elegí repartidor --</option>';
-    fijos.forEach(r=>{
+    (deviceRepId ? [] : fijos).forEach(r=>{
       const o=document.createElement('option'); o.value=r.id; o.textContent=r.nombre; select.appendChild(o);
     });
   }
@@ -390,8 +435,9 @@ function iniciarGPSAlSeleccionar(id){
 // ============ LOGIN - ENTRAR SIN CLAVE ============
 function iniciarSesion(){
   const s=document.getElementById('selectRepartidor');
-  if(!s.value){
-    mostrarToast('Elegí un repartidor','error');
+  if(!deviceRepId){ mostrarToast('Este celular todavía no está autorizado. Vinculalo con el código de Megalweb.','error'); return; }
+  if(!s.value || String(s.value)!==deviceRepId){
+    mostrarToast('Este celular solo puede ingresar con su repartidor autorizado.','error');
     return;
   }
   repartidorActual.id=s.value;
@@ -413,7 +459,11 @@ function iniciarSesion(){
 // Si cerrás y abrís la app de nuevo, no te pide login de nuevo
 function verificarSesionPrevia(){
   const rId=localStorage.getItem('rep_id'), rN=localStorage.getItem('rep_nombre'), jA=localStorage.getItem('jornada_activa');
-  if(rId&&rN){
+  if(!deviceRepId || (rId && String(rId)!==deviceRepId)){
+    localStorage.removeItem('rep_id');localStorage.removeItem('rep_nombre');localStorage.removeItem('jornada_activa');
+    return;
+  }
+  if(rId&&rN&&String(rId)===deviceRepId){
     repartidorActual.id=rId; repartidorActual.nombre=rN;
     document.getElementById('nombreRepartidorTop').textContent=rN;
     try{ if(window.AndroidGPS) window.AndroidGPS.startGPS(String(repartidorActual.id)); }catch(e){}

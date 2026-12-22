@@ -10,6 +10,14 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -69,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         webView.webChromeClient = WebChromeClient()
 
         webView.addJavascriptInterface(AndroidGPS(), "AndroidGPS")
+        webView.addJavascriptInterface(AndroidAuth(), "AndroidAuth")
 
         // CORREGIDO: en tu repo el archivo se llama index.html, no app-gas.html
         // Antes apuntaba a https://megalweb.vercel.app/app-gas -> 404
@@ -106,6 +115,53 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getRepartidor(): String {
             return getSharedPreferences("gastrack_prefs", MODE_PRIVATE).getString("repartidor_id", "7") ?: "7"
+        }
+    }
+
+    // Token GasTrack cifrado con una clave AES protegida por Android Keystore.
+    inner class AndroidAuth {
+        private val prefs by lazy { getSharedPreferences("gastrack_secure", MODE_PRIVATE) }
+        private val alias = "GasTrackDeviceTokenKey"
+
+        private fun key(): SecretKey {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            (store.getKey(alias, null) as? SecretKey)?.let { return it }
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            generator.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build())
+            return generator.generateKey()
+        }
+
+        @JavascriptInterface
+        fun getDeviceToken(): String {
+            return try {
+                val packed = Base64.decode(prefs.getString("token_blob", "") ?: "", Base64.NO_WRAP)
+                if (packed.size <= 12) return ""
+                val iv = packed.copyOfRange(0, 12)
+                val encrypted = packed.copyOfRange(12, packed.size)
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+                String(cipher.doFinal(encrypted), Charsets.UTF_8)
+            } catch (_: Exception) { "" }
+        }
+
+        @JavascriptInterface
+        fun saveDeviceToken(token: String): Boolean {
+            return try {
+                if (token.length < 40 || token.length > 200) return false
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, key())
+                val packed = cipher.iv + cipher.doFinal(token.toByteArray(Charsets.UTF_8))
+                prefs.edit().putString("token_blob", Base64.encodeToString(packed, Base64.NO_WRAP)).commit()
+            } catch (_: Exception) { false }
+        }
+
+        @JavascriptInterface
+        fun clearDeviceToken(): Boolean {
+            return prefs.edit().remove("token_blob").commit()
         }
     }
 
