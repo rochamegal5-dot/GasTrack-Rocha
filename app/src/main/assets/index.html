@@ -327,7 +327,12 @@
         let fleteConfigurado = 0;
         let preciosPorCliente = {};
         let fletesVenta = { flete_11_particular:151, flete_13_particular:154, flete_13_particular_mides:152 };
-        function obtenerPrecioVenta(pid,tipo){ const v=preciosPorCliente['precio_'+String(pid)+'_'+String(tipo)]; return v===undefined||v===null||v===''?0:(Number(v)||0); }
+        function obtenerPrecioVenta(pid,tipo){
+          const v=Number(preciosPorCliente['precio_'+String(pid)+'_'+String(tipo)])||0;
+          if(v>0) return v;
+          const p=(productosCamioneta||[]).find(x=>String(x.id)===String(pid));
+          return Number(p?.precio_venta??p?.precio)||0;
+        }
         function obtenerFleteVenta(pid,tipo){
           if(tipo==='particular'&&String(pid)==='11') return Number(fletesVenta.flete_11_particular)||0;
           if(tipo==='particular'&&String(pid)==='13') return Number(fletesVenta.flete_13_particular)||0;
