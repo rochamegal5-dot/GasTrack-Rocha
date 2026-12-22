@@ -334,9 +334,9 @@
           return Number(p?.precio_venta??p?.precio)||0;
         }
         function obtenerFleteVenta(pid,tipo){
-          if(tipo==='particular'&&String(pid)==='11') return Number(fletesVenta.flete_11_particular)||0;
-          if(tipo==='particular'&&String(pid)==='13') return Number(fletesVenta.flete_13_particular)||0;
-          if(tipo==='particular_mides'&&String(pid)==='13') return Number(fletesVenta.flete_13_particular_mides)||0;
+          if(tipo==='particular'&&String(pid)==='11'){ const v=Number(fletesVenta.flete_11_particular); return v>0?v:151; }
+          if(tipo==='particular'&&String(pid)==='13'){ const v=Number(fletesVenta.flete_13_particular); return v>0?v:154; }
+          if(tipo==='particular_mides'&&String(pid)==='13'){ const v=Number(fletesVenta.flete_13_particular_mides); return v>0?v:152; }
           return 0;
         }
         const RECARGO_TARJETA_CREDITO = 100;
