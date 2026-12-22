@@ -758,7 +758,10 @@ function calcularPrecioVenta(){
   document.getElementById('ventaTotalOculto').value=total;
   document.getElementById('ventaTotalPantalla').textContent="$"+total.toLocaleString('es-UY');
   const tf=document.getElementById('textoFleteEnTotal');
-  if(tf) tf.textContent=invalido11?'11 kg no está habilitado para Particular MIDES':(fl>0?('Incluye flete  const i=document.getElementById('ventaCantidad'); if(!i.value||parseInt(i.value)<1) i.value=1; calcularPrecioVenta(); }
+  if(tf) tf.textContent=invalido11?'11 kg no está habilitado para Particular MIDES':(fl>0?('Incluye flete '+String.fromCharCode(36)+fl.toLocaleString('es-UY')):(tc.startsWith('comercio')?'Comercio - Sin flete':''));
+  const f=document.getElementById('textoFleteAuto'); if(f) f.textContent=String.fromCharCode(36)+fl.toLocaleString('es-UY');
+}
+ const i=document.getElementById('ventaCantidad'); if(!i.value||parseInt(i.value)<1) i.value=1; calcularPrecioVenta(); }
 
 function preValidarVenta(){
     if(!document.getElementById('ventaTipoCliente').value){ mostrarToast('Seleccioná cliente','error'); return; }
