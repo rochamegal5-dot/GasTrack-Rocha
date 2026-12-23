@@ -110,6 +110,12 @@
                 <option value="8">Jose</option>
             </select>
 
+            <label class="block text-left text-xs font-bold mb-1" style="color:#374151;">CÓDIGO DE AUTORIZACIÓN DEL CELULAR</label>
+            <input id="codigoVinculacion" type="text" maxlength="10" placeholder="Código generado en Megalweb"
+                class="w-full px-4 py-3 border-2 rounded-xl text-center font-bold mb-2 uppercase"
+                style="background:#ffffff !important; color:#000000 !important; border-color:#d1d5db;">
+            <button onclick="vincularCelular()" class="w-full py-3 rounded-xl font-bold text-base cursor-pointer btn-action mb-3" style="background:#0f766e; color:#ffffff;">VINCULAR ESTE CELULAR</button>
+
             <button onclick="iniciarSesion()" class="w-full py-4 rounded-xl font-black text-xl cursor-pointer btn-action" style="background:#374151; color:#ffffff;">Ingresar →</button>
 
             <p class="text-xs mt-4" style="color:#9ca3af;">Sin contraseña. Solo elegís y entrás.</p>
@@ -298,6 +304,10 @@
         async function pg(table, metodo='GET', body=null, extra=''){
           let url = API + '?table=' + table + extra;
           let opt = { method: metodo, headers: { 'Content-Type': 'application/json' } };
+          try {
+            const token = window.AndroidGPS?.getAuthToken?.() || '';
+            if(token) opt.headers.Authorization = 'Bearer ' + token;
+          } catch(e) {}
           if(body) opt.body = JSON.stringify(body);
           const r = await fetch(url, opt);
           const j = await r.json().catch(()=>({}));
@@ -413,12 +423,46 @@ function iniciarGPSAlSeleccionar(id){
   }
 }
 
+// Vinculación segura del dispositivo: el código se genera desde Megalweb.
+function vincularCelular(){
+  try{
+    if(!window.AndroidGPS || !window.AndroidGPS.activatePairing){
+      mostrarToast('La vinculación está disponible desde la APK de GasTrack.','error');
+      return;
+    }
+    const code=document.getElementById('codigoVinculacion').value.trim().toUpperCase();
+    const raw=window.AndroidGPS.activatePairing(code);
+    const result=JSON.parse(raw||'{}');
+    if(!result.ok) throw new Error(result.error||'No se pudo vincular el celular.');
+    const id=String(result.repartidor_id);
+    const select=document.getElementById('selectRepartidor');
+    const option=Array.from(select.options).find(o=>String(o.value)===id);
+    if(!option) throw new Error('El repartidor autorizado no está en la lista. Contactá al administrador.');
+    select.value=id;
+    select.disabled=true;
+    document.getElementById('codigoVinculacion').value='';
+    mostrarToast('Celular vinculado correctamente. Repartidor autorizado: '+option.text);
+  }catch(e){ mostrarToast('Error de vinculación: '+e.message,'error'); }
+}
+
 // ============ LOGIN - ENTRAR SIN CLAVE ============
 function iniciarSesion(){
   const s=document.getElementById('selectRepartidor');
   if(!s.value){
     mostrarToast('Elegí un repartidor','error');
     return;
+  }
+  if(window.AndroidGPS){
+    const token=window.AndroidGPS.getAuthToken?.()||'';
+    const autorizado=window.AndroidGPS.getAuthorizedRepartidor?.()||'';
+    if(!token||!autorizado){
+      mostrarToast('Primero vinculá este celular con el código de Megalweb.','error');
+      return;
+    }
+    if(String(s.value)!==String(autorizado)){
+      mostrarToast('Este celular está autorizado para otro repartidor.','error');
+      return;
+    }
   }
   repartidorActual.id=s.value;
   repartidorActual.nombre=s.options[s.selectedIndex].text;
@@ -440,6 +484,14 @@ function iniciarSesion(){
 function verificarSesionPrevia(){
   const rId=localStorage.getItem('rep_id'), rN=localStorage.getItem('rep_nombre'), jA=localStorage.getItem('jornada_activa');
   if(rId&&rN){
+    if(window.AndroidGPS){
+      const autorizado=window.AndroidGPS.getAuthorizedRepartidor?.()||'';
+      const token=window.AndroidGPS.getAuthToken?.()||'';
+      if(!token||String(autorizado)!==String(rId)){
+        localStorage.removeItem('rep_id'); localStorage.removeItem('rep_nombre'); localStorage.removeItem('jornada_activa');
+        return;
+      }
+    }
     repartidorActual.id=rId; repartidorActual.nombre=rN;
     document.getElementById('nombreRepartidorTop').textContent=rN;
     try{ if(window.AndroidGPS) window.AndroidGPS.startGPS(String(repartidorActual.id)); }catch(e){}
