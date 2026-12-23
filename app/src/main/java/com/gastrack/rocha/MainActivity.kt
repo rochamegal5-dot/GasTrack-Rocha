@@ -10,6 +10,13 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.OkHttpClient
+import org.json.JSONObject
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -75,7 +82,63 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl("file:///android_asset/index.html")
     }
 
+    private fun securePrefs() = EncryptedSharedPreferences.create(
+        this,
+        "gastrack_secure_prefs",
+        MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+    )
+
     inner class AndroidGPS {
+        @JavascriptInterface
+        fun getAuthToken(): String =
+            securePrefs().getString("device_token", "") ?: ""
+
+        @JavascriptInterface
+        fun getAuthorizedRepartidor(): String =
+            securePrefs().getString("repartidor_id_autorizado", "") ?: ""
+
+        @JavascriptInterface
+        fun activatePairing(codeInput: String): String {
+            return try {
+                val code = codeInput.trim().uppercase()
+                if (!code.matches(Regex("^[A-F0-9]{10}$"))) {
+                    return JSONObject().put("ok", false).put("error", "Ingresá el código de 10 caracteres generado en Megalweb.").toString()
+                }
+                val json = JSONObject().put("code", code).put("device_name", android.os.Build.MODEL)
+                val body = json.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val request = Request.Builder()
+                    .url("https://megalweb.vercel.app/api/pairing?action=activate")
+                    .post(body)
+                    .build()
+                val response = OkHttpClient().newCall(request).execute()
+                val responseText = response.body?.string().orEmpty()
+                val result = JSONObject(if (responseText.isBlank()) "{}" else responseText)
+                if (!response.isSuccessful || result.optBoolean("ok") != true) {
+                    JSONObject().put("ok", false)
+                        .put("error", result.optString("error", "No se pudo vincular el celular."))
+                        .toString()
+                } else {
+                    val token = result.optString("token")
+                    val repId = result.optString("repartidor_id")
+                    if (token.isBlank() || repId.isBlank()) {
+                        JSONObject().put("ok", false).put("error", "Respuesta de vinculación incompleta.").toString()
+                    } else {
+                        securePrefs().edit()
+                            .putString("device_token", token)
+                            .putString("repartidor_id_autorizado", repId)
+                            .apply()
+                        JSONObject().put("ok", true).put("repartidor_id", repId).toString()
+                    }
+                }
+            } catch (e: Exception) {
+                JSONObject().put("ok", false)
+                    .put("error", e.message ?: "Error de conexión al vincular.")
+                    .toString()
+            }
+        }
+
         @JavascriptInterface
         fun startGPS(repartidor: String) {
             repartidorId = repartidor.ifEmpty { "7" }
