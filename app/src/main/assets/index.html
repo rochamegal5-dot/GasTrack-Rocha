@@ -690,10 +690,11 @@ function buscarStock(p){
     // La pantalla de inicio dibuja productos provisorios para permitir cargar stock aun sin conexión.
     // Al entrar a Ventas, reemplazarlos por los registros reales para recuperar precio_venta/precio.
     try{
-      const catalogo=filtrarProductosInicio(await pgGet('productos'));
+      const filas=await pgGet('productos');
+      const catalogo=filtrarProductosInicio(filas);
       productosCamioneta=productosCamioneta.map(p=>{
-        const real=catalogo.find(x=>kilosDe(x)===kilosDe(p));
-        return real ? {...p,...real} : p;
+        const real=catalogo.find(x=>String(x.id)===String(p.id))||catalogo.find(x=>kilosDe(x)===kilosDe(p));
+        return real ? {...p, nombre:p.nombre||real.nombre, precio_venta:real.precio_venta, precio:real.precio} : p;
       });
     }catch(e){
       console.warn('No se pudo cargar el catálogo con precios; se conservan los productos disponibles:',e);
@@ -770,6 +771,22 @@ async function registrarRecarga(){
 // ============ BUSCADOR DE CLIENTES Y PRODUCTOS ============
 async function cargarSelectsVentas(){
     await cargarFlete();
+    // Consultar SIEMPRE el catálogo real al abrir Ventas: el stock inicial usa productos provisorios.
+    try{
+      const filas=await pgGet('productos');
+      const catalogo=filtrarProductosInicio(filas);
+      if(!catalogo.length) throw new Error('La tabla productos no devolvió 11, 13 y 45 kg.');
+      productosCamioneta=productosCamioneta.map(p=>{
+        const real=catalogo.find(x=>String(x.id)===String(p.id))||catalogo.find(x=>kilosDe(x)===kilosDe(p));
+        if(!real) return p;
+        // Mantener el ID físico usado por el stock de camioneta y copiar el precio de la tabla productos.
+        return {...p, nombre:p.nombre||real.nombre, precio_venta:real.precio_venta, precio:real.precio};
+      });
+      console.log('Precios de venta cargados desde productos:',productosCamioneta.map(p=>({id:p.id,precio_venta:p.precio_venta})));
+    }catch(e){
+      console.error('No se pudo cargar precio_venta desde productos:',e);
+      mostrarToast('No se pudo leer el precio de venta de Productos. No confirmes la venta hasta actualizar.','error');
+    }
     const s=document.getElementById('ventaTipoGarrafa'); s.innerHTML='<option value="">-- Producto --</option>';
     productosCamioneta.forEach(p=>s.innerHTML+='<option value="'+p.id+'">'+p.nombre+'</option>');
     try{
