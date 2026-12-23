@@ -687,7 +687,17 @@ function buscarStock(p){
      
       async function inicializarPantallaTrabajo(){
      
-    if(productosCamioneta.length===0){ const all=await pgGet('productos');productosCamioneta=filtrarProductosInicio(all);}
+    // La pantalla de inicio dibuja productos provisorios para permitir cargar stock aun sin conexión.
+    // Al entrar a Ventas, reemplazarlos por los registros reales para recuperar precio_venta/precio.
+    try{
+      const catalogo=filtrarProductosInicio(await pgGet('productos'));
+      productosCamioneta=productosCamioneta.map(p=>{
+        const real=catalogo.find(x=>kilosDe(x)===kilosDe(p));
+        return real ? {...p,...real} : p;
+      });
+    }catch(e){
+      console.warn('No se pudo cargar el catálogo con precios; se conservan los productos disponibles:',e);
+    }
   await cargarStockCamionetaUI();
   await cargarSelectsVentas();
   iniciarSeguimientoGPS();
