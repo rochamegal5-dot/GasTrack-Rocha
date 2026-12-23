@@ -686,7 +686,15 @@ function buscarStock(p){
 }
      
       async function inicializarPantallaTrabajo(){
-     
+    // Una jornada restaurada puede entrar directamente aquí sin pasar por renderStockInicial().
+    // Asegurar el catálogo base para que el selector de ventas nunca quede vacío.
+    if(!Array.isArray(productosCamioneta) || productosCamioneta.length===0){
+      productosCamioneta=[
+        {id:11,nombre:'Garrafa 11 kg',kilos:11},
+        {id:13,nombre:'Garrafa 13 kg',kilos:13},
+        {id:45,nombre:'Tubo 45 kg',kilos:45}
+      ];
+    }
     // La pantalla de inicio dibuja productos provisorios para permitir cargar stock aun sin conexión.
     // Al entrar a Ventas, reemplazarlos por los registros reales para recuperar precio_venta/precio.
     try{
