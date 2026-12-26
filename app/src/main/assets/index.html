@@ -1114,9 +1114,8 @@ function verificarParadaGPS(){
 async function respuestaGPSSi(){ document.getElementById('modalPreguntaGPS').style.display='none'; mostrarPantallaVentas(); }
 async function respuestaGPSNo(){
     document.getElementById('modalPreguntaGPS').style.display='none';
-    if(puntoActualPregunta){ try{ await pgPost('puntos_ruta',{ id: uid('pr'), nombre:"🛑 Parada sin venta: "+puntoActualPregunta.nombre, latitud:puntoActualPregunta.latitud, longitud:puntoActualPregunta.longitud, tipo:'parada_sin_venta', fecha: new Date().toISOString() }); }catch(e){} }
-    else if(lastGpsPosition){ try{ await pgPost('puntos_ruta',{ id: uid('pr'), nombre:"🛑 Parada sin venta (Ruta)", latitud:lastGpsPosition.lat, longitud:lastGpsPosition.lng, tipo:'parada_sin_venta', fecha: new Date().toISOString() }); }catch(e){} }
-    mostrarToast("Parada registrada. No se volverá a preguntar.", "info");
+    // Una parada sin venta nunca crea un punto de referencia ni un registro en puntos_ruta.
+    mostrarToast("Parada sin venta: no se creó ningún punto de referencia.", "info");
 }
 function detenerSeguimientoGPS(){ if(gpsWatchId!==null){ clearInterval(gpsWatchId); gpsWatchId=null; } if(stopCheckInterval!==null){ clearInterval(stopCheckInterval); stopCheckInterval=null; } lastGpsPosition=null; puntosAlertadosHoy.clear(); puntosPreguntadosHoy.clear(); }
     </script>
