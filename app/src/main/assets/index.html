@@ -588,7 +588,7 @@ function renderStockInicial(){
     {id:45,nombre:'Tubo 45 kg',kilos:45}
   ];
   contenedor.innerHTML='';
-  productosCamioneta.forEach(p=>{
+  productosCamioneta.filter(p=>String(p.id)!=='45').forEach(p=>{
     const tarjeta=document.createElement('div');
     tarjeta.className='p-3 rounded-lg text-center border-2';
     tarjeta.style.cssText='background:#ffffff;border-color:#d1d5db;min-width:0;';
@@ -738,7 +738,7 @@ async function abrirRecarga(){
         document.getElementById('ultimaRecargaHora').textContent=l.length>0?"Última: "+new Date(l[0].fecha||l[0].created_at).toLocaleTimeString('es-UY'):"Sin recargas";
         const allSc=await pgGet('stock_camioneta');
         const sc=allSc.filter(x=>String(x.repartidor_id)===String(repartidorActual.id));
-        productosCamioneta.forEach(p=>{
+        productosCamioneta.filter(p=>String(p.id)!=='45').forEach(p=>{
           const i=sc.find(x=>String(x.producto_id)===String(p.id));
           const d=document.createElement('div');
           d.className='p-2 rounded-lg text-center shadow-sm border';
@@ -757,7 +757,7 @@ async function registrarRecarga(){
     try{
         const [sd,stockCamionetas]=await Promise.all([pgGet('deposito'),pgGet('stock_camioneta')]);
         let movs=[], valid=true;
-        for(const p of productosCamioneta){
+        for(const p of productosCamioneta.filter(p=>String(p.id)!=='45')){
           const v=parseInt(document.getElementById('recVac_'+p.id).value)||0, df=parseInt(document.getElementById('recDef_'+p.id)?.value||0), l=parseInt(document.getElementById('recLlen_'+p.id).value)||0;
             if([v,df,l].some(n=>!Number.isInteger(n)||n<0)){ mostrarToast('Las cantidades deben ser enteros no negativos','error'); valid=false; break; }
             const fila=sd.find(s=>String(s.producto_id)===String(p.id));
@@ -796,7 +796,7 @@ async function cargarSelectsVentas(){
       mostrarToast('No se pudo leer el precio de venta de Productos. No confirmes la venta hasta actualizar.','error');
     }
     const s=document.getElementById('ventaTipoGarrafa'); s.innerHTML='<option value="">-- Producto --</option>';
-    productosCamioneta.forEach(p=>s.innerHTML+='<option value="'+p.id+'">'+p.nombre+'</option>');
+    productosCamioneta.filter(p=>String(p.id)!=='45').forEach(p=>s.innerHTML+='<option value="'+p.id+'">'+p.nombre+'</option>');
     try{
       const pts=await pgGet('puntos_ruta');
       // CORREGIDO: buscador muestra TODOS los puntos, no solo Comercio
@@ -880,6 +880,7 @@ async function registrarVenta(){
     const b=document.getElementById('btnConfirmarFinal'); b.textContent='Procesando...'; b.disabled=true;
     try{
         const pid=document.getElementById('ventaTipoGarrafa').value, c=parseInt(document.getElementById('ventaCantidad').value)||0, m=document.getElementById('ventaModoVenta').value, t=parseFloat(document.getElementById('ventaTotalOculto').value)||0, mp=document.getElementById('ventaModalidad').value, cid=document.getElementById('inputClienteId').value||null, tc=document.getElementById('ventaTipoCliente').value;
+        if(String(pid)==='45') throw new Error('El tubo de 45 kg se vende en mostrador y se carga al repartidor desde Megalweb.');
         if(!pid||c<1||(!Number.isFinite(t))||(m!=='cambio_falla'&&t<=0)) throw new Error('Seleccioná un producto, cantidad válida y precio configurado.');
         const allSc=await pgGet('stock_camioneta'); const sc=allSc.find(x=>String(x.repartidor_id)===String(repartidorActual.id)&&String(x.producto_id)===String(pid));
         if(c>(sc?parseInt(sc.llenas)||0:0)){ mostrarToast('Stock insuficiente','error'); return; }
@@ -999,6 +1000,7 @@ try{
   const sc = await pgGet('stock_camioneta');
   const mio = sc.filter(x => String(x.repartidor_id)===String(repartidorActual.id));
   for(const r of mio){
+    if(String(r.producto_id)==='45') continue; // El tubo 45 se devuelve vacío desde Megalweb, no en el cierre de la APK.
     const llenas=parseInt(r.llenas)||0, vacias=parseInt(r.vacias)||0, defectuosas=parseInt(r.defectuosas)||0;
     if(llenas>0||vacias>0||defectuosas>0){
       await registrarTransferenciaCamioneta('devolver_camioneta',r.producto_id,llenas,vacias,defectuosas);
