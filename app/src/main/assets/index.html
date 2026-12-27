@@ -243,6 +243,10 @@
                     <div class="flex justify-between font-bold" style="color:#1f2937;"><span>Entregado Parcial:</span> <span id="informeEntregadoParcial">$0</span></div>
                     <div class="flex justify-between font-black text-lg mt-1" style="color:#1f2937;"><span>A ENTREGAR (Efectivo):</span> <span id="informeTotalEntregar">$0</span></div>
                 </div>
+                <label class="block text-xs font-bold mb-1 mt-3" style="color:#374151;">KM FINAL DEL VEHÍCULO</label>
+                <input type="number" id="inputKmFinal" min="0" step="1" inputmode="numeric" placeholder="Ingresá el kilometraje al terminar"
+                    class="block w-full px-4 py-3 border-2 rounded-lg text-xl text-center font-black mb-3"
+                    style="background:#ffffff !important; color:#000000 !important; border-color:#d1d5db;">
                 <button onclick="realizarCierreParcial('parcial_mediodia')" class="w-full py-3 rounded-xl font-bold text-lg cursor-pointer mb-2 btn-action" style="background:#f97316; color:#ffffff;">☀ Entregar Parcial Mediodía</button>
                 <button onclick="realizarCierreParcial('parcial_tarde')" class="w-full py-3 rounded-xl font-bold text-lg cursor-pointer mb-2 btn-action" style="background:#d97706; color:#ffffff;">🌇 Entregar Parcial Tarde</button>
                 <button onclick="cerrarJornada()" class="w-full py-3 rounded-xl font-black text-lg cursor-pointer btn-action" style="background:#dc2626; color:#ffffff;">🔒 CERRAR JORNADA FINAL</button>
@@ -989,9 +993,20 @@ async function realizarCierreParcial(tipo){
  
      // ============ CERRAR JORNADA FINAL ============
 async function cerrarJornada(){
-    if(!confirm('¿CERRAR JORNADA FINAL?')) return;
     // Si no se calculó el cierre todavía, lo calcula ahora
     if(!window._detalleCierreActual) await mostrarPantallaCierre();
+    let jornadaParaCerrar=null;
+    try{
+      const jornadasActuales=await pgGet('jornadas');
+      jornadaParaCerrar=jornadasActuales.find(x=>String(x.repartidor_id)===String(repartidorActual.id)&&x.estado==='abierta');
+    }catch(e){ mostrarToast('No se pudo consultar la jornada para guardar el kilometraje.','error'); return; }
+    if(!jornadaParaCerrar){ mostrarToast('No se encontró una jornada abierta para este repartidor.','error'); return; }
+    const campoKmFinal=document.getElementById('inputKmFinal');
+    const kmFinal=Number(campoKmFinal&&campoKmFinal.value);
+    const kmInicio=Number(jornadaParaCerrar.km_inicio)||0;
+    if(!Number.isInteger(kmFinal)||kmFinal<=0){ mostrarToast('Ingresá el kilometraje final del vehículo.','error'); if(campoKmFinal)campoKmFinal.focus(); return; }
+    if(kmFinal<kmInicio){ mostrarToast('El kilometraje final no puede ser menor al inicial ('+kmInicio+' km).','error'); if(campoKmFinal)campoKmFinal.focus(); return; }
+    if(!confirm('¿CERRAR JORNADA FINAL?\nKM inicial: '+kmInicio+'\nKM final: '+kmFinal+'\nRecorrido: '+(kmFinal-kmInicio)+' km')) return;
     try{
       await pgPost('cierres',{ id: uid('cie'), repartidor_id: repartidorActual.id, tipo:'final', monto: window._detalleCierreActual?window._detalleCierreActual.aEntregar:0, detalle: window._detalleCierreActual?window._detalleCierreActual.detalleHtml:'', total_vendido: window._detalleCierreActual?window._detalleCierreActual.total:0, efectivo: window._detalleCierreActual?window._detalleCierreActual.efectivo:0, transferencia: window._detalleCierreActual?window._detalleCierreActual.transferencia:0, fecha: new Date().toISOString() });
     }catch(e){ console.log('cierres falló', e.message); }
@@ -1011,18 +1026,15 @@ try{
   return;
 }
 try{
-  const all=await pgGet('jornadas');
-  const j=all.find(x=>String(x.repartidor_id)===String(repartidorActual.id)&&x.estado==='abierta');
-  if(j){
-    const cerrada=await pgPost('jornadas',{...j,estado:'cerrada'});
-    if(!cerrada||cerrada.ok!==true) throw new Error(cerrada?.error||'No se pudo cerrar la jornada.');
-  }
+  const cerrada=await pgPost('jornadas',{...jornadaParaCerrar,km_final:kmFinal,km_recorridos:kmFinal-kmInicio,hora_cierre:new Date().toISOString(),estado:'cerrada'});
+  if(!cerrada||cerrada.ok!==true) throw new Error(cerrada?.error||'No se pudo cerrar la jornada.');
 }catch(e){
   mostrarToast('El stock volvió al depósito, pero no se pudo cerrar la jornada: '+e.message,'error');
   return;
 }
     localStorage.removeItem('jornada_activa');
     localStorage.removeItem('km_inicio');
+    if(campoKmFinal) campoKmFinal.value='';
     localStorage.removeItem('vuelto_inicio');
     localStorage.removeItem('entregado_parcial');
     window._detalleCierreActual = null;
